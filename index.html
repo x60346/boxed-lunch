@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f7f2e7">
+  <title>便當手帖</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="notices"></div>
+  <main id="view" tabindex="-1"><p class="empty">讀取中…</p></main>
+  <nav id="tabs" aria-label="主要畫面"></nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript>需要開啟 JavaScript 才能使用。</noscript>
+  <script src="core.js"></script>
+  <script src="store.js"></script>
+  <script src="icons.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
