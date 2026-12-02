@@ -420,3 +420,27 @@ button.plain-icon { background: none; }
 .item-line select { flex: 1 1 100%; }
 .item-line .qty { flex: 0 1 8em; }
 .card button:not(.main):not(.danger):not(.plain) { background: var(--mizu); }
+/* AI 計算 */
+a.button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; padding: 6px 14px; border-radius: 10px; font-weight: 700; text-decoration: none; touch-action: manipulation; }
+a.button.main { background: var(--kon); color: var(--paper); font-size: var(--l); }
+button.ai-start { flex-basis: 100%; background: var(--paper); color: var(--kon); box-shadow: inset 0 0 0 1.5px var(--mid); }
+.ai-steps { display: flex; flex-direction: column; gap: 18px; margin: 0; padding-left: 1.4em; }
+.ai-steps > li { display: flex; flex-direction: column; gap: 8px; }
+.ai-steps > li::marker { font-weight: 700; color: var(--kon); }
+.ai-steps > li > span { font-size: var(--s); }
+.ai-text { width: 100%; font-size: var(--s); line-height: 1.5; }
+#ai-request { min-height: 160px; background: var(--mizu); border: 0; }
+.ai-steps .row > textarea { flex: 1; }
+.ai-dish { padding: 10px 12px; border-radius: 10px; background: var(--mizu); }
+.ai-dish table { width: 100%; }
+.ai-warn { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--honey); color: var(--kon); font-size: var(--s); }
+.ai-warn .ico { flex: none; width: 18px; height: 18px; }
+.ai-steps { list-style: none; padding-left: 0; }
+.ai-steps .step { display: flex; align-items: center; gap: 8px; }
+.ai-steps .no { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--kon); color: var(--paper); font-size: var(--s); flex: none; }
+.ai-steps > li > span { padding-left: 32px; }
+/* 第二輪審查：拖曳中的菜不能蓋住「空間不足」和其他菜的紅框。 */
+.drop { z-index: 7; }
+.dish.dragging { opacity: .82; }
+/* 第二輪審查：被換走的菜如果不能儲存，虛線畫在紅框裡面，紅框才完整。 */
+.dish.shifting.blocked::after { inset: calc(var(--gap) + var(--b) + 2px); }

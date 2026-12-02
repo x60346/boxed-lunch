@@ -2,6 +2,32 @@
 // 所有畫面。規則和計算都在 core.js，資料庫在 store.js。
 (() => {
   const C = BentoCore;
+
+  // 資料沒變時，沿用算好的結果（速度測試：3 年的資料，算一次全部花費約 0.02 秒，手機上更久）。
+  // 每次儲存或還原，state 都會換成新的物件，所以只要 state 不同就重算，不會用到舊的結果。
+  // 算好的結果只能讀，不能修改。
+  function cached(compute) {
+    let seen = null;
+    const results = new Map();
+    return (data, key = '') => {
+      if (data !== seen) {
+        seen = data;
+        results.clear();
+      }
+      if (!results.has(key)) results.set(key, compute(data, key));
+      return results.get(key);
+    };
+  }
+  const summaryOf = cached((data, month) => C.summarize(data, month));
+  const freeBatches = cached((data) => C.freeByBatch(data));
+  const freeCooks = cached((data) => C.freeByCook(data));
+  const stockTotals = cached((data) => {
+    const free = freeBatches(data);
+    const totals = new Map();
+    for (const batch of data.batches) totals.set(batch.materialId, (totals.get(batch.materialId) ?? 0) + free.get(batch.id));
+    return totals;
+  });
+  const stockLeft = (data, materialId) => stockTotals(data).get(materialId) ?? 0;
   const Store = BentoStore;
   const Icons = BentoIcons;
   const METHODS = ['炒', '煎', '燙', '蒸', '滷', '烤', '炸', '涼拌', '生食'];
@@ -25,6 +51,9 @@
     left: '<path d="M15 5l-7 7 7 7"/>',
     right: '<path d="M9 5l7 7-7 7"/>',
     down: '<path d="M6 9l6 6 6-6"/>',
+    ai: '<path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9zM18.5 16v4M16.5 18h4"/>',
+    alert: '<path d="M12 4l9 16H3zM12 10v4.5M12 17v.5"/>',
+    copy: '<path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4"/>',
   };
   function ico(name) {
     const span = document.createElement('span');
@@ -33,6 +62,7 @@
   }
   const DELETE_MODES = [['return', '退回庫存'], ['other', '記為其他料理'], ['waste', '記為丟掉']];
   const CARD_PAGE = 30;
+  const MAX_PORTION_DOTS = 30; // 份數更多時只顯示數字（第二輪審查：一百萬份會畫不出來）。
 
   let state = null;
   let tab = 'box';
@@ -313,7 +343,17 @@
   }
 
   // 先試算，不會真的儲存。
+  // 試算花費。便當和資料都沒變時，沿用上次的結果。
+  let lastPreview = { data: null, key: '', result: null };
   function preview(value) {
+    const key = JSON.stringify([today(), value]);
+    if (lastPreview.data === state && lastPreview.key === key) return lastPreview.result;
+    const result = tryPreview(value);
+    lastPreview = { data: state, key, result };
+    return result;
+  }
+
+  function tryPreview(value) {
     if (!value.dishes.length) return { costs: [], total: 0n };
     try {
       const next = C.apply(state, { type: 'saveBento', epoch: value.epoch, draft: value }, time());
@@ -556,15 +596,25 @@
       if (!event.isPrimary || busy) return;
       event.stopPropagation();
       try { handle.setPointerCapture(event.pointerId); } catch { /* 手指已經離開時，照樣可以拉。 */ }
-      active = { pointer: event.pointerId, rect: null };
+      // 記住手指和「角所在那一格的中心」差多少。控制點比菜大一圈，從外緣按下時，
+      // 只用手指的位置會直接多算一格（第二輪審查）；改成跟著手指移動的距離走。
+      const dish = draft.dishes[index];
+      const area = inside.getBoundingClientRect();
+      const col = corner[1] === 'r' ? dish.x + dish.w - 1 : dish.x;
+      const row = corner[0] === 'b' ? dish.y + dish.h - 1 : dish.y;
+      const offset = {
+        x: area.left + ((col + 0.5) * area.width) / C.COLS - event.clientX,
+        y: area.top + ((row + 0.5) * area.height) / C.ROWS - event.clientY,
+      };
+      active = { pointer: event.pointerId, rect: null, offset };
       tile.classList.add('stretching');
       handle.classList.add('active');
     });
     handle.addEventListener('pointermove', (event) => {
       if (!active || event.pointerId !== active.pointer) return;
       const area = inside.getBoundingClientRect();
-      const x = Math.floor(((event.clientX - area.left) / area.width) * C.COLS);
-      const y = Math.floor(((event.clientY - area.top) / area.height) * C.ROWS);
+      const x = Math.floor(((event.clientX + active.offset.x - area.left) / area.width) * C.COLS);
+      const y = Math.floor(((event.clientY + active.offset.y - area.top) / area.height) * C.ROWS);
       active.rect = C.stretchDish(draft.dishes, index, corner, x, y);
       Object.assign(tile.style, place(active.rect));
       sizeTag().textContent = `${active.rect.w}×${active.rect.h}`;
@@ -636,6 +686,16 @@
     if (code === 'DATE') return '日期不符';
     if (code === 'SHORT') return dish.source === 'cooked' ? '份數不夠' : '庫存不夠';
     return '不能儲存';
+  }
+
+  // N7：一次計算所有需要 AI 的菜。只看已經儲存的便當。
+  function aiButton() {
+    const asked = draft.id != null && C.aiRequest(state, 'bento', draft.id);
+    if (!asked) return null;
+    return button([ico('ai'), h('span', {}, `AI 計算（${asked.entries.length} 道）`)], () => {
+      if (isDirty()) toast('便當有還沒儲存的修改。請先儲存或放棄，才能 AI 計算。');
+      else aiSheet('bento', draft.id);
+    }, 'ai-start', { id: 'ai-start' });
   }
 
   function drawBox() {
@@ -732,12 +792,101 @@
         h('div', {}, h('span', {}, '便當花費'), h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
         h('div', {}, h('span', {}, '營養'), nutrition.complete ? h('span') : h('b', { id: 'box-incomplete' }, '尚未算完')),
         nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values))),
+        aiButton(),
         h('p', {}, '營養是估算值，不能當成醫療依據。')),
       field('便當 memo', h('textarea', { id: 'bento-memo', maxlength: 500, value: draft.memo, oninput: change('memo') })),
       saved && h('div', { class: 'row' },
         button('複製便當', copyDraft, 'grow', { id: 'copy-bento' }),
         button('刪除便當', deleteDraft, 'danger grow', { id: 'delete-bento' })),
       bar);
+  }
+
+  // ---------- AI 計算：複製到 ChatGPT，再貼回結果（N7、G1～G4） ----------
+
+  const CHATGPT = 'https://chatgpt.com/';
+  const step = (no, title) => h('b', { class: 'step' }, h('span', { class: 'no', 'aria-hidden': 'true' }, String(no)), title);
+
+  // 複製文字。手機不允許時，選取文字讓使用者自己複製。
+  async function copyText(text, box) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已複製。請到 ChatGPT 貼上並送出。');
+    } catch {
+      box.focus();
+      box.select();
+      toast('沒有複製成功。請長按上面的內容，自己選取並複製。');
+    }
+  }
+
+  function aiSheet(kind, id) {
+    const from = state;
+    const asked = C.aiRequest(state, kind, id);
+    if (!asked) {
+      toast('沒有需要 AI 計算的菜。');
+      return;
+    }
+    let read = null;
+    openSheet(kind === 'cook' ? 'AI 計算整批營養' : 'AI 計算', (sheet) => {
+      const request = h('textarea', { id: 'ai-request', class: 'ai-text', readonly: true, rows: 7, 'aria-label': '要交給 ChatGPT 的內容', value: asked.text });
+      const result = h('div', { class: 'stack', id: 'ai-result', 'aria-live': 'polite' });
+      const save = button('確認存入', async () => {
+        if (!read) return;
+        if (kind === 'bento' && isDirty()) {
+          sheet.fail(new C.RuleError('便當有還沒儲存的修改。請先關閉這個畫面，儲存或放棄後再算。'));
+          return;
+        }
+        await commit('saveAi', { kind, id, request: read.request, results: read.results.map(({ code, values }) => ({ code, values })) },
+          { sheet, from, done: 'AI 的結果已存入。' });
+      }, 'main grow', { id: 'ai-save', disabled: true });
+      const paste = h('textarea', {
+        id: 'ai-paste', class: 'ai-text', rows: 4, 'aria-label': 'ChatGPT 的回答', placeholder: '長按這裡，貼上 ChatGPT 的回答', oninput: () => check(),
+      });
+      function check() {
+        read = null;
+        save.disabled = true;
+        result.replaceChildren();
+        sheet.fail(null);
+        if (!paste.value.trim()) return;
+        try {
+          read = C.readAiResult(state, kind, id, paste.value);
+        } catch (error) {
+          if (!(error instanceof C.RuleError)) throw error;
+          sheet.fail(new C.RuleError(`不能存入：${error.message}`));
+          return;
+        }
+        save.disabled = false;
+        result.replaceChildren(...read.results.map((one) => h('div', { class: 'ai-dish', 'data-code': one.code },
+          h('b', {}, kind === 'cook' ? '整批' : one.name),
+          h('table', {}, h('tbody', {}, nutritionRows(one.values))),
+          one.gap && h('p', { class: 'ai-warn' }, ico('alert'),
+            h('span', {}, `熱量 ${C.formatTenths(Math.round(one.gap.kcal * 10))} 大卡，用三大營養素換算約 ${C.formatTenths(Math.round(one.gap.counted * 10))} 大卡，差很多，請檢查。仍然可以存入。`)))),
+        h('p', { class: 'soft' }, '確認後，才會取代原本的營養。'));
+      }
+      sheet.body.append(
+        h('ol', { class: 'ai-steps' },
+          h('li', {}, step(1, '複製並打開 ChatGPT'), h('span', {}, `${kind === 'cook' ? '整批' : `${asked.entries.length} 道菜`}的食材、重量和料理方式。沒有日期、餐別、價格和 memo。`),
+            fold('看要傳送的內容', '', request, { id: 'ai-request-fold' }),
+            h('a', {
+              class: 'button main', id: 'ai-copy', href: CHATGPT, target: '_blank', rel: 'noopener noreferrer', onclick: () => copyText(asked.text, request),
+            }, ico('copy'), h('span', {}, '複製並打開 ChatGPT'))),
+          h('li', {}, step(2, '在 ChatGPT 貼上並送出'), h('span', {}, '等它回答後，複製整個回答。')),
+          h('li', {}, step(3, '貼回這裡'),
+            h('div', { class: 'row' }, paste),
+            button('貼上', async () => {
+              try {
+                paste.value = await navigator.clipboard.readText();
+                check();
+              } catch {
+                paste.focus();
+                toast('請長按框框，選「貼上」。');
+              }
+            }, 'soft-button', { id: 'ai-clip' }))),
+        result);
+      sheet.footer.append(h('div', { class: 'buttons' }, save));
+    }, { isChanged: () => paste().trim() !== '' });
+    function paste() {
+      return document.getElementById('ai-paste')?.value ?? '';
+    }
   }
 
   // ---------- 編輯材料、調味料和營養（菜色和做好的菜共用） ----------
@@ -762,12 +911,12 @@
     const seasoningBox = h('div', { class: 'stack tight' });
 
     function drawItems() {
-      const free = C.freeByBatch(state);
+      const free = freeBatches(state);
       const own = saved();
       const ownQty = (id) => sumOf(own.filter((one) => one.materialId === id), 'qty');
       const ownBatch = (id) => sumOf(own.flatMap((one) => one.allocs).filter((alloc) => alloc.batchId === id), 'qty');
       // S13、S14：剩餘量包含這道菜原本用的；總量只加總還有剩的批次。
-      const left = (id) => C.stockOf(state, id) + ownQty(id);
+      const left = (id) => stockLeft(state, id) + ownQty(id);
       const total = (id) => sumOf(state.batches.filter((batch) => batch.materialId === id && (free.get(batch.id) ?? 0) + ownBatch(batch.id) > 0), 'qty');
       const stockText = (one) => `${C.formatTenths(left(one.id))}／${amount(one, total(one.id))}`;
       itemsBox.replaceChildren(...form.items.map((item, index) => {
@@ -815,7 +964,7 @@
     }
 
     function addItem(materialId) {
-      const id = materialId ?? state.materials.find((one) => C.stockOf(state, one.id) > 0)?.id
+      const id = materialId ?? state.materials.find((one) => stockLeft(state, one.id) > 0)?.id
         ?? saved().find((one) => materialOf(one.materialId))?.materialId;
       if (id == null) {
         toast('目前沒有庫存，請先登記購買。');
@@ -924,11 +1073,11 @@
     let mode = record.nutritionMode ?? defaultMode(kind);
     const startMode = mode;
     let current = record.nutrition ? copy(record.nutrition) : null;
-    let texts = C.NUTRIENTS.map((_, i) => tenthsText(current?.source === 'manual' ? current.values[i] : null));
+    let texts = C.NUTRIENTS.map((_, i) => tenthsText(current ? current.values[i] : null));
     let touched = false;
     let confirmed = false;
     // 每一項分別記住是依什麼內容填寫的。只改一項時，其他舊數值才不會跟著變成有效。
-    let bases = texts.map(() => (current?.source === 'manual' ? current.basis : null));
+    let bases = texts.map(() => (current ? current.basis : null));
     const info = h('div', { class: 'stack tight' });
     const modeBox = h('div', { class: 'nutri-modes' });
     const inputs = C.NUTRIENTS.map((one, i) => numberInput({
@@ -945,9 +1094,8 @@
     const filled = () => texts.some((text) => text.trim());
 
     function read(value) {
-      if (mode === 'batch') return null;
-      if (mode === 'ai') return current?.source === 'gpt' ? current : null;
-      if (!touched) return current?.source === 'manual' ? current : null;
+      // 切換計算方式不會刪除原本的營養，確認 AI 結果或重新填寫後才取代（N7）。
+      if (mode !== 'manual' || !touched) return current;
       if (!filled()) return null;
       const values = texts.map((text, i) => {
         if (!text.trim()) throw new C.RuleError('五項營養都要填；不填的話，請全部留空。');
@@ -979,7 +1127,7 @@
         return;
       }
       info.replaceChildren(h('div', { class: 'row wrap' }, nutritionTag(result),
-        mode === 'ai' && result.status === 'none' && h('span', { class: 'soft' }, '儲存後，可以一次交給 AI 計算。')),
+        mode === 'ai' && result.status !== 'gpt' && h('span', { class: 'soft' }, result.status === 'none' ? '儲存後，可以一次交給 AI 計算。' : '儲存後交給 AI 計算；確認結果前，先保留原本的數值。')),
       ...(result.shared && result.values ? [h('table', {}, h('tbody', {}, nutritionRows(result.values)))] : []),
       ...(result.status === 'stale' && mode === 'manual' ? [
         h('p', { class: 'soft' }, '材料或料理方式改了。請重新填寫，或確認數值仍然正確。'),
@@ -1130,7 +1278,7 @@
       mix = mixEditor(original, { onchange: update, date: () => draft.date, saved: () => savedDishes().flatMap((dish) => dish.items) });
       nutrition = nutritionEditor(original, content, (dish) => C.dishNutrition(state, dish), { kind: original.source === 'cooked' ? 'cooked' : 'items' });
       sheet.body.classList.add('side');
-      const free = C.freeByCook(state);
+      const free = freeCooks(state);
       const ownPortions = (id) => sumOf(savedDishes().filter((dish) => dish.cookId === id), 'portions');
       const cooks = state.cooks.filter((cook) => free.get(cook.id) > 0 || ownPortions(cook.id) > 0 || cook.id === original.cookId);
       const nameInput = textInput({ id: 'dish-name', maxlength: 20, placeholder: '例如：炒高麗菜', value: form.name, oninput: (event) => { form.name = event.target.value; } });
@@ -1293,7 +1441,7 @@
   }
 
   function drawList() {
-    const { costs } = C.summarize(state);
+    const { costs } = summaryOf(state);
     const all = [...state.bentos].sort((a, b) => byDate(b, a));
     return h('div', { class: 'stack' },
       h('div', { class: 'page-top' },
@@ -1453,9 +1601,9 @@
     const form = { kind: 'other', qty: '', batchId: '', date: today(), note: '' };
     const start = JSON.stringify(form);
     const set = (key) => (event) => { form[key] = event.target.value; };
-    const left = cook ? `${C.formatTenths(C.freeByCook(state).get(cook.id))} 份` : amount(material, C.stockOf(state, material.id));
+    const left = cook ? `${C.formatTenths(freeCooks(state).get(cook.id))} 份` : amount(material, stockLeft(state, material.id));
     openSheet(`${(cook ?? material).name}：記錄其他用途`, (sheet) => {
-      const free = C.freeByBatch(state);
+      const free = freeBatches(state);
       sheet.body.append(
         h('p', { class: 'soft' }, `目前剩 ${left}。這裡記錄的數量不算便當花費。`),
         choices('用途', [['other', '其他料理'], ['waste', '丟掉']], form.kind, (key) => { form.kind = key; }, { kind: 'even' }),
@@ -1482,7 +1630,7 @@
 
   function stocktakeSheet(material) {
     const from = state;
-    const seen = C.stockOf(state, material.id);
+    const seen = stockLeft(state, material.id);
     let text = '';
     openSheet(`盤點：${material.name}`, (sheet) => {
       sheet.body.append(
@@ -1530,8 +1678,8 @@
   }
 
   function materialSheet(material) {
-    const { costs } = C.summarize(state);
-    const free = C.freeByBatch(state);
+    const { costs } = summaryOf(state);
+    const free = freeBatches(state);
     const batches = state.batches.filter((batch) => batch.materialId === material.id).sort(C.byPurchase);
     openSheet(material.name, (sheet) => {
       // 先關閉這個畫面，再打開下一個，畫面才會是最新內容。
@@ -1541,7 +1689,7 @@
         else toast('這個材料已經不在了。');
       };
       sheet.body.append(
-        h('div', { class: 'row between wrap' }, h('b', { class: 'num', id: 'material-left' }, `剩 ${C.formatTenths(C.stockOf(state, material.id))}／${amount(material,
+        h('div', { class: 'row between wrap' }, h('b', { class: 'num', id: 'material-left' }, `剩 ${C.formatTenths(stockLeft(state, material.id))}／${amount(material,
           sumOf(batches.filter((batch) => free.get(batch.id) > 0), 'qty'))}`),
           h('span', { class: 'num', id: 'material-value' }, `價值 ${money(batches.reduce((all, batch) => all + costs.batchLeft.get(batch.id), 0n))}`)),
         h('div', { class: 'row between' },
@@ -1610,9 +1758,9 @@
         after?.();
       };
       if (!isNew) {
-        const { costs } = C.summarize(state);
+        const { costs } = summaryOf(state);
         sheet.body.append(
-          h('p', {}, `剩 ${C.formatTenths(C.freeByCook(state).get(cook.id))} 份，價值 ${money(costs.cookLeft.get(cook.id))}`),
+          h('p', {}, `剩 ${C.formatTenths(freeCooks(state).get(cook.id))} 份，價值 ${money(costs.cookLeft.get(cook.id))}`),
           button('其他料理／丟掉', async () => {
             if ((snapshot() !== before || nutrition.isChanged()) && await ask('放棄修改？', '要先離開這個畫面，剛才的修改不會保留。',
               [['leave', '放棄修改', 'danger'], ['', '繼續編輯', 'main']]) !== 'leave') return;
@@ -1628,6 +1776,14 @@
         group('圖案', choices('圖案', Icons.keys.map((key) => [key, Icons.label(key)]), form.icon, (key) => { form.icon = key; }, { kind: 'icons', draw: Icons.draw, hideLabel: true })),
         mix.materials, mix.method, mix.seasonings,
         nutrition.element,
+        !isNew && C.aiRequest(state, 'cook', cook.id) && button([ico('ai'), h('span', {}, 'AI 計算整批營養')], () => {
+          if (snapshot() !== before || nutrition.isChanged()) {
+            sheet.fail(new C.RuleError('有還沒儲存的修改。請先儲存，或關閉後重新打開，才能 AI 計算。'));
+            return;
+          }
+          sheet.close();
+          aiSheet('cook', cook.id);
+        }, 'ai-start', { id: 'cook-ai' }),
         fold('memo', form.memo ? '已填寫' : '', h('textarea', { id: 'cook-memo', 'aria-label': 'memo', maxlength: 500, value: form.memo, oninput: set('memo') })));
       update();
       before = snapshot();
@@ -1679,8 +1835,8 @@
 
   // 從「其他用途」記錄：先選材料或做好的菜（S8）。
   function pickOutSheet() {
-    const freeCook = C.freeByCook(state);
-    const materials = state.materials.filter((one) => C.stockOf(state, one.id) > 0);
+    const freeCook = freeCooks(state);
+    const materials = state.materials.filter((one) => stockLeft(state, one.id) > 0);
     const cooks = state.cooks.filter((cook) => freeCook.get(cook.id) > 0);
     openSheet('記錄用途', (sheet) => {
       const pick = (action) => () => {
@@ -1690,7 +1846,7 @@
       sheet.body.append(
         materials.length + cooks.length === 0 && empty('目前沒有庫存，也沒有做好的菜。'),
         materials.length > 0 && group('材料', h('div', { class: 'pick-list' }, materials.map((material) => button(
-          [h('b', {}, material.name), h('span', { class: 'num' }, amount(material, C.stockOf(state, material.id)))],
+          [h('b', {}, material.name), h('span', { class: 'num' }, amount(material, stockLeft(state, material.id)))],
           pick(() => outSheet({ material })), 'soft-button', { 'data-pick': material.name })))),
         cooks.length > 0 && group('做好的菜', h('div', { class: 'pick-list' }, cooks.map((cook) => button(
           [h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}份`)],
@@ -1703,12 +1859,12 @@
   const stockLook = () => (pref('stock-look') === 'rows' ? 'rows' : 'fridge');
 
   function drawStock() {
-    const { costs } = C.summarize(state);
-    const free = C.freeByBatch(state);
-    const freeCook = C.freeByCook(state);
+    const { costs } = summaryOf(state);
+    const free = freeBatches(state);
+    const freeCook = freeCooks(state);
     const newest = (a, b) => b.date.localeCompare(a.date) || b.id - a.id;
     // S13：剩餘量／總量。總量只加總還有剩的批次。
-    const leftOf = (material) => C.stockOf(state, material.id);
+    const leftOf = (material) => stockLeft(state, material.id);
     const totalOf = (material) => sumOf(state.batches.filter((batch) => batch.materialId === material.id && free.get(batch.id) > 0), 'qty');
     const ratio = (left, total) => `${total ? Math.round((left / total) * 1000) / 10 : 0}%`;
     const stockText = (material) => `${C.formatTenths(leftOf(material))}／${amount(material, totalOf(material))}`;
@@ -1747,7 +1903,7 @@
             h('span', { class: 'pack' }, Icons.draw(cook.icon)),
             h('span', { class: 'info' },
               h('span', { class: 'line' }, h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}／${C.formatTenths(cook.portions)}份`)),
-              h('span', { class: 'portions', 'aria-hidden': 'true' }, Array.from({ length: Math.ceil(cook.portions / 10) }, (_, i) => h('i', { style: { '--p': `${Math.max(0, Math.min(1, left - i)) * 100}%` } }))),
+              cook.portions <= MAX_PORTION_DOTS * 10 && h('span', { class: 'portions', 'aria-hidden': 'true' }, Array.from({ length: Math.ceil(cook.portions / 10) }, (_, i) => h('i', { style: { '--p': `${Math.max(0, Math.min(1, left - i)) * 100}%` } }))),
               h('span', { class: 'line soft' }, h('span', {}, `${dayLabel(cook.date).replace(/（.）$/, '')}煮`), h('span', { class: 'num' }, `剩餘價值 ${money(costs.cookLeft.get(cook.id))}`))));
         };
         return [
@@ -1827,7 +1983,7 @@
 
   function drawMoney() {
     const month = view.moneyMonth;
-    const total = C.summarize(state, month);
+    const total = summaryOf(state, month);
     const inMonth = (one) => !month || one.date.startsWith(`${month}-`);
     const isActual = view.money === 'actual';
     const entries = isActual ? [
@@ -2054,6 +2210,11 @@
   }
 
   // 顯示最新資料。便當內容和畫面要一起更新，不能只更新其中一個。
+  let drawLater = false;
+  document.addEventListener('focusout', () => setTimeout(() => {
+    if (drawLater && !document.activeElement?.matches('input, textarea')) refresh();
+  }));
+
   function refresh() {
     if (!state) return;
     syncDraft();
@@ -2062,8 +2223,10 @@
     const typing = active?.matches('input, textarea');
     if (typing && isDirty()) {
       drawNotices(); // 正在輸入時不重畫，避免打斷輸入；儲存時會再檢查。
+      drawLater = true; // 離開輸入框後補畫，花費和營養才不會停在舊的數字（第二輪審查）。
       return;
     }
+    drawLater = false;
     render();
     const next = typing && active.id ? $(active.id) : null;
     next?.focus({ preventScroll: true });

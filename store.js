@@ -23,6 +23,9 @@ const BentoStore = (() => {
 
   // 資料庫的版本跟著資料格式走。版本變大後，舊版 app 就打不開資料庫，不能修改或清除新資料（K10）。
   // 第一次用新版打開時，在同一個交易裡轉換舊資料；轉換或檢查失敗就取消，舊資料完全不變（K8）。
+  // replacing：轉換失敗後，使用者選擇還原或清除時，要直接寫入的新資料（見 replaceAll）。
+  let replacing = null;
+
   function upgrade(request, event, fail) {
     const db = request.result;
     if (event.oldVersion < 1) {
@@ -30,6 +33,10 @@ const BentoStore = (() => {
       return;
     }
     const tx = request.transaction;
+    if (replacing) {
+      tx.objectStore(STORE).put(replacing, KEY);
+      return;
+    }
     const read = tx.objectStore(STORE).get(KEY);
     read.onsuccess = () => {
       const raw = read.result;
@@ -95,6 +102,24 @@ const BentoStore = (() => {
     return raw;
   }
 
+  // 取代全部資料（還原或清除）。舊資料轉換失敗時，資料庫還停在舊版本，一般的寫入每次都會再轉換一次而失敗。
+  // 這時改在升級的同一個交易裡直接寫入新資料；寫入失敗就整個取消，舊資料不變（第二輪審查）。
+  async function replaceAll(next) {
+    try {
+      await open();
+    } catch (error) {
+      if (!(error instanceof DataProblem)) throw error;
+      replacing = next;
+      try {
+        await open();
+      } finally {
+        replacing = null;
+      }
+      return next;
+    }
+    return update(() => next);
+  }
+
   const announce = (state) => {
     channel.postMessage(state.rev);
     return state;
@@ -110,14 +135,14 @@ const BentoStore = (() => {
     }),
     commit: (op, time) => update((raw) => C.apply(checked(raw), op, time)).then(announce),
     // 還原和清除會取代全部資料，畫面必須先取得使用者確認。
-    restore: (backup) => update(() => {
+    restore: async (backup) => {
       // 寫入前再檢查一次，避免換成打不開的資料。
       const next = C.restored(backup, newEpoch());
       const problem = C.checkState(next);
       if (problem) throw new C.RuleError(`備份檔有問題，無法還原：${problem}。`);
-      return next;
-    }).then(announce),
-    clear: () => update(() => C.emptyState(newEpoch())).then(announce),
+      return announce(await replaceAll(next));
+    },
+    clear: async () => announce(await replaceAll(C.emptyState(newEpoch()))),
     markExported: (info) => update((raw) => C.markExported(checked(raw), info)).then(announce),
     onChange: (action) => channel.addEventListener('message', action),
   };

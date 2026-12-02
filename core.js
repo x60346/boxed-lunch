@@ -471,6 +471,137 @@
     return { complete, values: complete ? NUTRIENTS.map((_, i) => sum(each, (one) => one.values[i])) : null };
   }
 
+// ---------- AI 計算（複製到 ChatGPT，再貼回結果） ----------
+
+  const AI_KEYS = ['kcal', 'protein_g', 'fat_g', 'carb_g', 'sodium_mg'];
+  const AI_LIMIT = MAX_TENTHS / 10;
+
+  // 只用來比對內容有沒有改變，不是加密。
+  // 用兩個不同的起點各算一次，合起來 64 位元，碰巧相同的機會很小（第二輪審查找到 32 位元會撞號）。
+  function hashText(text) {
+    return [0x811c9dc5, 0x2b9a7f31].map((start) => {
+      let hash = start;
+      for (let i = 0; i < text.length; i += 1) {
+        hash ^= text.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+      }
+      return hash.toString(36).padStart(7, '0');
+    }).join('');
+  }
+
+  // 結果屬於哪一份資料的哪個便當（或做好的菜）。清除或還原後資料代號會換，所以舊的結果不能用（G2）。
+  const aiOwner = (state, kind, id) => `${kind === 'cook' ? 'C' : 'B'}${id}.${hashText(state.epoch).slice(0, 6)}`;
+
+  // 還沒有 AI 結果，或 AI 結果需要重算的菜（N7）。手動填的舊數值保留到 AI 結果確認為止。
+  const needsAi = (state, record) => record.nutritionMode === 'ai' && ownNutrition(state, record).status !== 'gpt';
+
+  function aiTargets(state, kind, id) {
+    if (kind === 'cook') {
+      const cook = state.cooks.find((one) => one.id === id);
+      return cook && needsAi(state, cook) ? [cook] : [];
+    }
+    const bento = state.bentos.find((one) => one.id === id);
+    // 沒有材料也沒有調味料的菜，沒有東西可以算，不交給 AI（第二輪審查）。
+    return (bento?.dishes ?? []).filter((dish) => dish.source === 'items' && (dish.items.length || dish.seasonings.length) && needsAi(state, dish));
+  }
+
+  function ingredientLine(state, item) {
+    const m = state.materials.find((one) => one.id === item.materialId);
+    const per = m.unit === 'g' || m.gramsPerUnit == null ? '' : `，每${m.unit} ${formatTenths(m.gramsPerUnit)}g`;
+    return `- ${m.name} ${unitText(m, item.qty)}（可以吃的比例 ${m.ediblePct}%${per}）`;
+  }
+
+  // 要交給 ChatGPT 的內容。只有食材、重量、可以吃的比例、料理方式和代號（G 的第 1 步）。
+  function aiRequest(state, kind, id) {
+    const targets = aiTargets(state, kind, id);
+    if (!targets.length) return null;
+    const entries = targets.map((record, i) => ({ code: `A${i + 1}`, dishId: kind === 'cook' ? null : record.id, record }));
+    const prefix = aiOwner(state, kind, id);
+    const request = `${prefix}-${hashText(JSON.stringify(entries.map((one) => [one.code, one.dishId, nutritionBasis(state, one.record)])))}`;
+    const blocks = entries.map(({ code, record }) => {
+      const amounts = new Map();
+      for (const item of record.items) amounts.set(item.materialId, (amounts.get(item.materialId) ?? 0) + item.qty);
+      return [
+        code,
+        `料理方式：${record.method.trim() || '沒有填寫'}`,
+        '食材：',
+        ...[...amounts].map(([materialId, qty]) => ingredientLine(state, { materialId, qty })),
+        ...record.seasonings.map((one) => `- ${one.name || '調味料'} ${one.amount}`.trimEnd()),
+      ].join('\n');
+    });
+    const example = JSON.stringify({ app: APP, request, dishes: entries.map((one) => ({ code: one.code, kcal: null, protein_g: null, fat_g: null, carb_g: null, sodium_mg: null })) });
+    const text = [
+      `請估算下面${kind === 'cook' ? '這一整批菜' : `每道菜（共 ${entries.length} 道）`}的營養。重量是下鍋前的生重，「可以吃的比例」是扣掉骨頭或外皮後能吃的部分。`,
+      '填整道菜的總量，不是每 100 克。kcal 是大卡；protein_g、fat_g、carb_g 是公克；sodium_mg 是毫克。',
+      '請只回答一個 JSON 程式碼區塊，不要加其他文字。request 和 code 照抄，把 null 換成估算的數字：',
+      example,
+      '',
+      blocks.join('\n\n'),
+    ].join('\n');
+    return { request, prefix, entries, text };
+  }
+
+  function aiNumber(value, where) {
+    const number = typeof value === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(value) ? Number(value) : value;
+    if (typeof number !== 'number' || !Number.isFinite(number)) fail(`${where}不是數字。`);
+    if (number < 0) fail(`${where}是負數。`);
+    if (number > AI_LIMIT) fail(`${where}太大了。`);
+    return number;
+  }
+  const AI_FIELDS = new Set(['code', 'name', ...AI_KEYS]);
+
+  // 熱量和三大營養素換算的結果差太多時，提醒使用者檢查（G4）。
+  function energyGap(values) {
+    const kcal = values[0] / 10;
+    const counted = (values[1] * 4 + values[2] * 9 + values[3] * 4) / 10;
+    const gap = Math.abs(kcal - counted);
+    // 以兩個數字中較大的為基準，兩個方向的結果才會相同（業主 2026-12-02 決定）。
+    return gap > 20 && gap > Math.max(kcal, counted) * 0.2 ? { kcal, counted } : null;
+  }
+
+  // 讀取貼上的結果。有任何問題就丟出錯誤，不改動資料（G2、G3）。
+  function readAiResult(state, kind, id, text) {
+    const raw = String(text ?? '');
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    let data;
+    try {
+      data = JSON.parse(raw.slice(start, end + 1));
+    } catch {
+      data = null;
+    }
+    if (start < 0 || !data || typeof data !== 'object') fail('找不到 AI 的結果。請複製 ChatGPT 回答裡的整個程式碼區塊。', 'FORMAT');
+    if (data.app !== APP || typeof data.request !== 'string' || !Array.isArray(data.dishes)) fail('格式不對，這不是便當手帖要的結果。', 'FORMAT');
+    const prefix = aiOwner(state, kind, id);
+    if (data.request.split('-')[0] !== prefix) fail(`這是其他${kind === 'cook' ? '菜' : '便當'}的結果，不能存進這裡。`, 'OTHER');
+    const asked = aiRequest(state, kind, id);
+    if (!asked || data.request !== asked.request) {
+      fail('複製之後，菜的內容改變了，這份結果已經不能用。請重新按「AI 計算」並複製新的內容。', 'CHANGED');
+    }
+    const byCode = new Map();
+    for (const one of data.dishes) {
+      if (!one || typeof one !== 'object' || typeof one.code !== 'string') fail('格式不對，有一筆結果沒有代號。', 'FORMAT');
+      if (byCode.has(one.code)) fail(`「${one.code}」出現了兩次。`, 'FORMAT');
+      byCode.set(one.code, one);
+    }
+    const extra = [...byCode.keys()].find((code) => !asked.entries.some((entry) => entry.code === code));
+    if (extra !== undefined) fail(`多了「${extra}」，這不是這次要算的菜。`, 'FORMAT');
+    const results = asked.entries.map(({ code, dishId, record }) => {
+      const one = byCode.get(code);
+      if (!one) fail(`缺少「${code}」的結果。`, 'FORMAT');
+      // 多出來的欄位可能是另一種單位（例如 sodium_unit），不能忽略。
+      const unknown = Object.keys(one).find((key) => !AI_FIELDS.has(key));
+      if (unknown !== undefined) fail(`「${code}」有不認得的欄位「${unknown}」。單位要照格式寫，不能另外加。`, 'FORMAT');
+      const raw = AI_KEYS.map((key, i) => {
+        if (!Object.hasOwn(one, key)) fail(`「${code}」缺少${NUTRIENTS[i].label}（${key}）。單位要照格式寫。`, 'FORMAT');
+        return aiNumber(one[key], `「${code}」的${NUTRIENTS[i].label}`);
+      });
+      // 提醒用貼上的原始數字判斷，存入時才四捨五入到一位小數（G4）。
+      return { code, dishId, name: record.name ?? '', values: raw.map((n) => Math.round(n * 10)), gap: energyGap(raw.map((n) => n * 10)) };
+    });
+    return { request: asked.request, results };
+  }
+
   // ---------- 檢查輸入 ----------
 
   function readNutrition(value) {
@@ -483,15 +614,13 @@
     return { source: value.source, values: [...value.values], basis: value.basis };
   }
 
-  // 營養的計算方式要和已經存的營養一致：AI 只存 AI 的結果，手動只存手動填的，整批營養不另外存。
-  function modeProblem(kind, mode, nutrition) {
-    if (!MODES[kind]?.includes(mode)) return '請選擇營養的計算方式。';
-    if (nutrition && (mode === 'batch' || nutrition.source !== (mode === 'ai' ? 'gpt' : 'manual'))) return '營養的計算方式和填寫的內容不同。';
-    return '';
+  // 切換計算方式不會刪除原本的營養，確認 AI 結果或重新填寫後才會取代（N7）。
+  function modeProblem(kind, mode) {
+    return MODES[kind]?.includes(mode) ? '' : '請選擇營養的計算方式。';
   }
 
-  function readMode(kind, mode, nutrition) {
-    const problem = modeProblem(kind, mode, nutrition);
+  function readMode(kind, mode) {
+    const problem = modeProblem(kind, mode);
     if (problem) fail(problem);
     return mode;
   }
@@ -661,7 +790,7 @@
           nutrition: readNutrition(input.nutrition),
           nutritionMode: null,
         };
-        dish.nutritionMode = readMode(input.source === 'cooked' ? 'cooked' : 'items', input.nutritionMode, dish.nutrition);
+        dish.nutritionMode = readMode(input.source === 'cooked' ? 'cooked' : 'items', input.nutritionMode);
         if (!canPlace(dishes, dish)) fail(`「${name}」和其他菜重疊，或超出便當盒。`);
         if (input.source === 'cooked') {
           const cook = inDish(index, () => find(state.cooks, input.cookId, '做好的菜'));
@@ -749,7 +878,7 @@
         nutrition: readNutrition(draft.nutrition),
         nutritionMode: null,
       };
-      next.nutritionMode = readMode('cook', draft.nutritionMode, next.nutrition);
+      next.nutritionMode = readMode('cook', draft.nutritionMode);
       if (!next.items.length) fail('請至少選一種材料。');
       const uses = old ? cookUses(state).filter((use) => use.cookId === old.id) : [];
       if (uses.length) {
@@ -769,6 +898,23 @@
       const cook = findFresh(state.cooks, op, '做好的菜');
       if (cookUses(state).some((use) => use.cookId === cook.id)) fail('已經用過這道菜，請先把用掉的份數退回，才能刪除。');
       state.cooks = state.cooks.filter((one) => one !== cook);
+    },
+
+    // 存入確認過的 AI 結果。複製之後內容有改變，就不能存（G3）。
+    saveAi(state, op) {
+      if (op.kind !== 'bento' && op.kind !== 'cook') fail('不認得要存到哪裡。');
+      const asked = aiRequest(state, op.kind, op.id);
+      if (!asked || op.request !== asked.request) {
+        fail('複製之後，菜的內容改變了，這份結果已經不能用。請重新按「AI 計算」並複製新的內容。', 'STALE');
+      }
+      if (!Array.isArray(op.results) || op.results.length !== asked.entries.length) fail('結果的數量不對。');
+      asked.entries.forEach((entry, i) => {
+        const one = op.results[i];
+        if (one?.code !== entry.code) fail('結果的代號不對。');
+        entry.record.nutrition = readNutrition({ source: 'gpt', values: one.values, basis: nutritionBasis(state, entry.record) });
+      });
+      const owner = op.kind === 'cook' ? asked.entries[0].record : state.bentos.find((one) => one.id === op.id);
+      owner.rev += 1;
     },
 
     // 把庫存或做好的菜，記為「其他料理」或「丟掉」。
@@ -900,7 +1046,8 @@
           need(sum(item.allocs, (alloc) => alloc.qty) === item.qty, '用量和扣除的庫存不同');
         }
         for (const one of record.seasonings) need(one && isText(one.name, 20) && isText(one.amount, 20), '調味料資料不正確');
-        if (record.nutrition !== null) readNutrition(record.nutrition ?? { source: '' });
+        // 只能是 null 或完整的營養紀錄（第二輪審查：false 也被當成沒填）。
+        if (record.nutrition !== null) readNutrition(record.nutrition && typeof record.nutrition === 'object' ? record.nutrition : { source: '' });
       };
 
       const cooks = new Map();
@@ -1062,7 +1209,7 @@
     parseTenths, parsePrice, formatTenths, formatMoney, isDate,
     isSize, canPlace, findSpot, addSpot, dropDish, stretchDish, emptyState, apply, checkState, migrate,
     freeByBatch, freeByCook, stockOf, batchUses, cookUses, byPurchase,
-    computeCosts, summarize, nutritionBasis, ownNutrition, dishNutrition, bentoNutrition,
+    computeCosts, summarize, nutritionBasis, ownNutrition, dishNutrition, bentoNutrition, aiRequest, readAiResult, energyGap,
     makeBackup, readBackup, restored, markExported, needsBackup,
   };
 }));

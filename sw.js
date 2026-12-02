@@ -1,7 +1,7 @@
 'use strict';
 // 把 app 的檔案存進手機，沒有網路時也能打開。便當紀錄不在這裡，而是在 IndexedDB。
 // VERSION 由 tools/stamp.js 依照檔案內容產生，不要手動修改。
-const VERSION = '088688345654';
+const VERSION = '857a6415a49b';
 const PREFIX = 'boxed-lunch-files-';
 const CACHE = PREFIX + VERSION;
 const FILES = ['./', 'index.html', 'style.css', 'core.js', 'store.js', 'icons.js', 'ui.js', 'manifest.webmanifest',
