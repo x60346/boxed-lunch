@@ -9,7 +9,8 @@
   else root.BentoCore = core;
 }(typeof self === 'undefined' ? this : self, () => {
   const APP = 'boxed-lunch';
-  const SCHEMA = 1;
+  // 資料格式的版本。第 2 版把格子大小改成寬和高，並記錄每道菜的營養計算方式。
+  const SCHEMA = 2;
   // 金額用很小的整數計算，1 元是 10 的 18 次方。除不盡時捨去的部分非常小，
   // 四捨五入時再加上 TINY（一兆分之一元），剛好在邊界的總額才不會因此少進位。
   const YUAN = 10n ** 18n;
@@ -17,15 +18,12 @@
   const COLS = 6;
   const ROWS = 4;
   const MEALS = ['早餐', '午餐', '晚餐', '點心'];
-  const SIZES = {
-    full: { label: '整盒', w: 6, h: 4 },
-    halfV: { label: '1/2 直放', w: 3, h: 4 },
-    halfH: { label: '1/2 橫放', w: 6, h: 2 },
-    third: { label: '1/3', w: 2, h: 4 },
-    quarter: { label: '1/4', w: 3, h: 2 },
-    sixth: { label: '1/6', w: 2, h: 2 },
-    eighth: { label: '1/8', w: 3, h: 1 },
+  // 第 1 版的固定大小，只用來轉換舊資料。
+  const LEGACY_SIZES = {
+    full: [6, 4], halfV: [3, 4], halfH: [6, 2], third: [2, 4], quarter: [3, 2], sixth: [2, 2], eighth: [3, 1],
   };
+  // 營養的計算方式：一般的菜是手動或 AI；做好的菜是使用整批營養或手動。
+  const MODES = { items: ['ai', 'manual'], cooked: ['batch', 'manual'], cook: ['ai', 'manual'] };
   const ICONS = ['rice', 'noodle', 'greens', 'mushroom', 'meat', 'chicken', 'fish', 'shrimp', 'egg', 'tofu',
     'fruit', 'carrot', 'tomato', 'pumpkin', 'beans', 'seaweed'];
   const NUTRIENTS = [
@@ -121,22 +119,84 @@
 
   // ---------- 便當盒排列 ----------
 
-  const rect = (dish) => ({ x: dish.x, y: dish.y, w: SIZES[dish.size].w, h: SIZES[dish.size].h });
+  // B2：任何長方形都可以，最小 2×2；高度只有 1 格時，寬度至少 3 格。
+  const isSize = (w, h) => Number.isInteger(w) && Number.isInteger(h) && w >= 1 && h >= 1 && w <= COLS && h <= ROWS
+    && (h >= 2 ? w >= 2 : w >= 3);
+
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
   function canPlace(others, dish) {
-    const a = rect(dish);
-    if (!Number.isInteger(a.x) || !Number.isInteger(a.y)) return false;
-    if (a.x < 0 || a.y < 0 || a.x + a.w > COLS || a.y + a.h > ROWS) return false;
-    return others.every((other) => {
-      const b = rect(other);
-      return a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
-    });
+    const { x, y, w, h } = dish;
+    if (!isSize(w, h) || !Number.isInteger(x) || !Number.isInteger(y)) return false;
+    if (x < 0 || y < 0 || x + w > COLS || y + h > ROWS) return false;
+    return others.every((other) => !overlaps(dish, other));
   }
 
-  function findSpot(others, size) {
+  // B8：點空格加菜。先試 2×2，再試 3×1，都要包含點選的小格；放不下就傳回 null。
+  function addSpot(dishes, x, y) {
+    const tries = [
+      [2, 2, [[x, y], [x - 1, y], [x, y - 1], [x - 1, y - 1]]],
+      [3, 1, [[x, y], [x - 1, y], [x - 2, y]]],
+    ];
+    for (const [w, h, corners] of tries) {
+      for (const [cx, cy] of corners) {
+        const spot = { x: cx, y: cy, w, h };
+        if (canPlace(dishes, spot)) return spot;
+      }
+    }
+    return null;
+  }
+
+  // B3 交換規則：把第 index 道菜拖到 (x, y)。碰到的菜當成一組，整組的左上角和拖曳的菜原本的左上角互換。
+  // 傳回新的排列和被換走的菜；換完有菜超出盒子或重疊，就是空間不足，所有菜都不動。
+  function dropDish(dishes, index, x, y) {
+    const from = dishes[index];
+    const dragged = { ...from, x, y };
+    const moved = dishes.map((_, i) => i).filter((i) => i !== index && overlaps(dragged, dishes[i]));
+    const left = Math.min(...moved.map((i) => dishes[i].x));
+    const top = Math.min(...moved.map((i) => dishes[i].y));
+    const next = dishes.map((dish, i) => {
+      if (i === index) return dragged;
+      if (moved.includes(i)) return { ...dish, x: dish.x - left + from.x, y: dish.y - top + from.y };
+      return dish;
+    });
+    const ok = next.every((dish, i) => canPlace(next.filter((_, j) => j !== i), dish));
+    return ok ? { ok, dishes: next, moved } : { ok: false, reason: 'NO_ROOM' };
+  }
+
+  // B10：拉第 index 道菜的一個角（tl、tr、bl、br）到小格 (x, y)，對角不動。
+  // 一次動一格，碰到其他菜、邊界或最小限制就停住。先橫後直和先直後橫都試，選比較接近目標的。
+  function stretchDish(dishes, index, corner, x, y) {
+    const dish = dishes[index];
+    const others = dishes.filter((_, i) => i !== index);
+    const right = corner.endsWith('r');
+    const bottom = corner.startsWith('b');
+    const edges = { l: dish.x, r: dish.x + dish.w, t: dish.y, b: dish.y + dish.h };
+    const goal = { l: right ? edges.l : x, r: right ? x + 1 : edges.r, t: bottom ? edges.t : y, b: bottom ? y + 1 : edges.b };
+    const toRect = (e) => ({ x: e.l, y: e.t, w: e.r - e.l, h: e.b - e.t });
+    const walk = (order) => {
+      const now = { ...edges };
+      for (const side of order) {
+        while (now[side] !== goal[side]) {
+          const step = { ...now, [side]: now[side] + Math.sign(goal[side] - now[side]) };
+          if (!canPlace(others, toRect(step))) break;
+          Object.assign(now, step);
+        }
+      }
+      return now;
+    };
+    const across = right ? 'r' : 'l';
+    const down = bottom ? 'b' : 't';
+    const gap = (e) => Math.abs(e[across] - goal[across]) + Math.abs(e[down] - goal[down]);
+    const first = walk([across, down]);
+    const second = walk([down, across]);
+    return toRect(gap(second) < gap(first) ? second : first);
+  }
+
+  function findSpot(others, w, h) {
     for (let y = 0; y < ROWS; y += 1) {
       for (let x = 0; x < COLS; x += 1) {
-        if (canPlace(others, { size, x, y })) return { x, y };
+        if (canPlace(others, { x, y, w, h })) return { x, y };
       }
     }
     return null;
@@ -318,11 +378,15 @@
     }
     for (const old of leftovers.values()) old.allocs.forEach((alloc) => give(alloc, alloc.qty));
 
+    const lines = new Set(); // 同樣的原因只說明一次。
+    const blocked = new Map(); // 不能儲存的材料，以及原因。
+
     for (const item of newItems) {
       for (const alloc of item.allocs) {
         const batch = batches.get(alloc.batchId);
         if (batch.date > date) {
-          fail(`「${find(state.materials, item.materialId, '材料').name}」用到 ${batch.date} 才買的一批，日期不能早於購買日。`, 'DATE');
+          lines.add(`「${find(state.materials, item.materialId, '材料').name}」用到 ${batch.date} 才買的一批，日期不能早於購買日。`);
+          blocked.set(item, 'DATE');
         }
       }
     }
@@ -351,18 +415,21 @@
         const before = shortages.get(key) ?? { materialId: item.materialId, batchId: item.batchId, qty: 0 };
         before.qty += need;
         shortages.set(key, before);
+        if (!blocked.has(item)) blocked.set(item, 'SHORT');
       }
     }
     if (shortages.size) {
-      const list = [...shortages.values()];
-      const lines = list.map(({ materialId, batchId, qty }) => {
+      for (const { materialId, batchId, qty } of shortages.values()) {
         const material = find(state.materials, materialId, '材料');
         const later = sum(state.batches.filter((batch) => batch.materialId === materialId && batch.date > date
           && (batchId === null || batch.id === batchId)), (batch) => free.get(batch.id));
-        return `「${material.name}」${batchId === null ? '庫存不夠' : '選的這一批不夠'}，還差 ${unitText(material, qty)}。${
-          later > 0 ? `另外有 ${unitText(material, later)} 是 ${date} 之後才買的，不能用。` : ''}`;
-      });
-      fail(lines.join('\n'), 'SHORT', { shortages: list });
+        lines.add(`「${material.name}」${batchId === null ? '庫存不夠' : '選的這一批不夠'}，還差 ${unitText(material, qty)}。${
+          later > 0 ? `另外有 ${unitText(material, later)} 是 ${date} 之後才買的，不能用。` : ''}`);
+      }
+    }
+    if (blocked.size) {
+      const code = [...blocked.values()].includes('DATE') ? 'DATE' : 'SHORT';
+      fail([...lines].join('\n'), code, { shortages: [...shortages.values()], blocked });
     }
   }
 
@@ -391,7 +458,7 @@
   }
 
   function dishNutrition(state, dish) {
-    if (dish.source !== 'cooked' || dish.nutrition) return ownNutrition(state, dish);
+    if (dish.source !== 'cooked' || dish.nutritionMode !== 'batch') return ownNutrition(state, dish);
     const cook = state.cooks.find((one) => one.id === dish.cookId);
     if (!cook) return { status: 'none', values: null };
     const { status, values } = ownNutrition(state, cook);
@@ -414,6 +481,19 @@
       fail('五項營養都要填 0 以上的數字，最多一位小數；不填的話，請全部留空。');
     }
     return { source: value.source, values: [...value.values], basis: value.basis };
+  }
+
+  // 營養的計算方式要和已經存的營養一致：AI 只存 AI 的結果，手動只存手動填的，整批營養不另外存。
+  function modeProblem(kind, mode, nutrition) {
+    if (!MODES[kind]?.includes(mode)) return '請選擇營養的計算方式。';
+    if (nutrition && (mode === 'batch' || nutrition.source !== (mode === 'ai' ? 'gpt' : 'manual'))) return '營養的計算方式和填寫的內容不同。';
+    return '';
+  }
+
+  function readMode(kind, mode, nutrition) {
+    const problem = modeProblem(kind, mode, nutrition);
+    if (problem) fail(problem);
+    return mode;
   }
 
   function readMaterial(value) {
@@ -545,17 +625,29 @@
       }
 
       const dishes = [];
-      for (const input of draft.dishes) {
+      const lines = []; // 不能儲存的所有原因。
+      const blocked = []; // 不能儲存的是哪幾格，以及原因。
+      const shortCooks = new Map();
+      // 找不到材料或做好的菜時，也要知道是哪一格。
+      const inDish = (index, read) => {
+        try {
+          return read();
+        } catch (error) {
+          throw Object.assign(error, { dishes: [{ index, code: 'OTHER' }] });
+        }
+      };
+      for (const [index, input] of draft.dishes.entries()) {
         const before = oldDishes.get(input.id);
         oldDishes.delete(input.id);
         const name = cleanText(input.name, '菜名', 20, true);
         if (!ICONS.includes(input.icon)) fail(`請替「${name}」選擇圖案。`);
-        if (!Object.hasOwn(SIZES, input.size)) fail(`請替「${name}」選擇大小。`);
+        if (!isSize(input.w, input.h)) fail(`「${name}」的大小不正確。`);
         const dish = {
           id: before ? before.id : takeId(),
           name,
           icon: input.icon,
-          size: input.size,
+          w: input.w,
+          h: input.h,
           x: input.x,
           y: input.y,
           method: cleanText(input.method, '料理方式', 30),
@@ -567,26 +659,50 @@
           cookSeq: null,
           seasonings: [],
           nutrition: readNutrition(input.nutrition),
+          nutritionMode: null,
         };
+        dish.nutritionMode = readMode(input.source === 'cooked' ? 'cooked' : 'items', input.nutritionMode, dish.nutrition);
         if (!canPlace(dishes, dish)) fail(`「${name}」和其他菜重疊，或超出便當盒。`);
         if (input.source === 'cooked') {
-          const cook = find(state.cooks, input.cookId, '做好的菜');
+          const cook = inDish(index, () => find(state.cooks, input.cookId, '做好的菜'));
           const portions = needTenths(input.portions, `「${cook.name}」的份數`);
-          if (date < cook.date) fail(`「${cook.name}」是 ${cook.date} 煮的，吃的日期不能更早。`, 'DATE');
           const left = free.get(cook.id);
-          if (portions > left) fail(`「${cook.name}」不夠，還差 ${formatTenths(portions - left)} 份。`, 'SHORT');
-          free.set(cook.id, left - portions);
+          if (date < cook.date) {
+            const line = `「${cook.name}」是 ${cook.date} 煮的，吃的日期不能更早。`;
+            if (!lines.includes(line)) lines.push(line);
+            blocked.push({ index, code: 'DATE' });
+          } else if (portions > left) {
+            shortCooks.set(cook, (shortCooks.get(cook) ?? 0) + portions - left);
+            blocked.push({ index, code: 'SHORT' });
+          }
+          free.set(cook.id, Math.max(0, left - portions));
           const same = before && before.source === 'cooked' && before.cookId === cook.id;
           Object.assign(dish, { cookId: cook.id, portions, cookSeq: same ? before.cookSeq : takeId() });
         } else if (input.source === 'items') {
-          dish.items = readItems(state, input.items, takeId, itemIds);
+          dish.items = inDish(index, () => readItems(state, input.items, takeId, itemIds));
           dish.seasonings = readSeasonings(input.seasonings);
         } else fail('請選擇材料或做好的菜。');
         dishes.push(dish);
       }
 
       const next = { id: old ? old.id : takeId(), rev: (old?.rev ?? 0) + 1, date, meal: draft.meal, memo: cleanText(draft.memo, 'memo', 500), dishes };
-      allocate(state, oldItems, itemsOf(next), date, takeId);
+      for (const [cook, qty] of shortCooks) lines.push(`「${cook.name}」不夠，還差 ${formatTenths(qty)} 份。`);
+      let shortages = [];
+      try {
+        allocate(state, oldItems, itemsOf(next), date, takeId);
+      } catch (error) {
+        if (!error.blocked) throw error;
+        ({ shortages } = error);
+        lines.push(error.message);
+        dishes.forEach((dish, index) => {
+          const codes = dish.items.map((item) => error.blocked.get(item)).filter(Boolean);
+          if (codes.length) blocked.push({ index, code: codes.includes('DATE') ? 'DATE' : 'SHORT' });
+        });
+      }
+      if (blocked.length) {
+        const code = blocked.some((one) => one.code === 'DATE') ? 'DATE' : 'SHORT';
+        fail(lines.join('\n'), code, { shortages, dishes: blocked });
+      }
       if (old) state.bentos[state.bentos.indexOf(old)] = next;
       else state.bentos.push(next);
     },
@@ -631,7 +747,9 @@
         items: readItems(state, draft.items, takeId, new Set(oldItems.map((item) => item.id))),
         seasonings: readSeasonings(draft.seasonings),
         nutrition: readNutrition(draft.nutrition),
+        nutritionMode: null,
       };
+      next.nutritionMode = readMode('cook', draft.nutritionMode, next.nutrition);
       if (!next.items.length) fail('請至少選一種材料。');
       const uses = old ? cookUses(state).filter((use) => use.cookId === old.id) : [];
       if (uses.length) {
@@ -789,6 +907,7 @@
       for (const cook of state.cooks) {
         checkMix(cook, cook.date);
         need(isTenths(cook.portions) && cook.portions % 10 === 0 && cook.items.length > 0, '做好的菜資料不正確');
+        need(!modeProblem('cook', cook.nutritionMode, cook.nutrition), '營養的計算方式不正確');
         cooks.set(cook.id, cook);
       }
       for (const bento of state.bentos) {
@@ -799,7 +918,8 @@
           need(dish && typeof dish === 'object', '菜色資料不完整');
           unique(dish.id);
           checkMix(dish, bento.date);
-          need(Object.hasOwn(SIZES, dish.size) && canPlace(placed, dish), '菜色的位置不正確');
+          need(!Object.hasOwn(dish, 'size') && canPlace(placed, dish), '菜色的位置不正確');
+          need(!modeProblem(dish.source === 'cooked' ? 'cooked' : 'items', dish.nutritionMode, dish.nutrition), '營養的計算方式不正確');
           placed.push(dish);
           if (dish.source === 'cooked') {
             const cook = cooks.get(dish.cookId);
@@ -828,6 +948,41 @@
     }
   }
 
+  // ---------- 轉換舊資料 ----------
+
+  // 把舊格式轉成新格式，傳回新的一份，不改動原本的資料。已經是新格式就直接檢查。
+  // 轉換後一定要通過檢查；有任何問題就說明原因，不會傳回轉了一半的資料。
+  function migrate(raw) {
+    if (!raw || typeof raw !== 'object' || raw.app !== APP || !Number.isSafeInteger(raw.schema)) fail('無法轉換資料：不是便當紀錄的資料。');
+    if (raw.schema > SCHEMA) fail('無法轉換資料：資料的版本比這個 app 新，請更新 app。');
+    let next;
+    if (raw.schema === SCHEMA) next = clone(raw);
+    else if (raw.schema === 1) {
+      try {
+        next = clone(raw);
+        next.schema = SCHEMA;
+        const modeOf = (record, cooked) => {
+          if (cooked) return record.nutrition ? 'manual' : 'batch';
+          return record.nutrition?.source === 'manual' ? 'manual' : 'ai';
+        };
+        for (const cook of next.cooks) cook.nutritionMode = modeOf(cook, false);
+        for (const bento of next.bentos) {
+          for (const dish of bento.dishes) {
+            if (!Object.hasOwn(LEGACY_SIZES, dish.size)) throw new RuleError('有不認得的格子大小');
+            [dish.w, dish.h] = LEGACY_SIZES[dish.size];
+            delete dish.size;
+            dish.nutritionMode = modeOf(dish, dish.source === 'cooked');
+          }
+        }
+      } catch (error) {
+        fail(`無法轉換資料：${error instanceof RuleError ? error.message : '資料格式不正確'}。`);
+      }
+    } else fail('無法轉換資料：不認得資料的版本。');
+    const problem = checkState(next);
+    if (problem) fail(`無法轉換資料：${problem}。`);
+    return next;
+  }
+
   // ---------- 備份 ----------
 
   const makeBackup = (state, now) => JSON.stringify({ app: APP, type: 'backup', exportedAt: now, data: state });
@@ -849,8 +1004,15 @@
       || file.exportedAt < 0 || file.exportedAt > MAX_TIME) {
       fail('這不是便當 app 的備份檔。');
     }
-    const problem = checkState(file.data);
-    if (problem) fail(`備份檔有問題，無法還原：${problem}。`);
+    // 舊版的備份先轉成新格式（K9），轉換時也會檢查。
+    let data;
+    try {
+      data = migrate(file.data);
+    } catch (error) {
+      if (!(error instanceof RuleError)) throw error;
+      fail(`備份檔有問題，無法還原：${error.message.replace(/^無法轉換資料：/, '')}`);
+    }
+    file.data = data;
     const { materials, batches, expenses, cooks, bentos, outs } = file.data;
     const counts = [file.data.rev, file.data.nextId, ...[materials, batches, expenses, cooks, bentos, outs].flat().map((one) => one.rev)];
     if (counts.some((one) => one > MAX_COUNT)) fail('備份檔有問題，無法還原：編號或修改次數太大。');
@@ -896,9 +1058,9 @@
   }
 
   return {
-    APP, SCHEMA, YUAN, COLS, ROWS, MEALS, SIZES, ICONS, NUTRIENTS, OUT_TYPES, RuleError,
+    APP, SCHEMA, YUAN, COLS, ROWS, MEALS, ICONS, NUTRIENTS, OUT_TYPES, RuleError,
     parseTenths, parsePrice, formatTenths, formatMoney, isDate,
-    canPlace, findSpot, emptyState, apply, checkState,
+    isSize, canPlace, findSpot, addSpot, dropDish, stretchDish, emptyState, apply, checkState, migrate,
     freeByBatch, freeByCook, stockOf, batchUses, cookUses, byPurchase,
     computeCosts, summarize, nutritionBasis, ownNutrition, dishNutrition, bentoNutrition,
     makeBackup, readBackup, restored, markExported, needsBackup,

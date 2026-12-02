@@ -21,12 +21,36 @@ const BentoStore = (() => {
   const newEpoch = () => crypto.randomUUID();
   let opening = null;
 
+  // 資料庫的版本跟著資料格式走。版本變大後，舊版 app 就打不開資料庫，不能修改或清除新資料（K10）。
+  // 第一次用新版打開時，在同一個交易裡轉換舊資料；轉換或檢查失敗就取消，舊資料完全不變（K8）。
+  function upgrade(request, event, fail) {
+    const db = request.result;
+    if (event.oldVersion < 1) {
+      db.createObjectStore(STORE);
+      return;
+    }
+    const tx = request.transaction;
+    const read = tx.objectStore(STORE).get(KEY);
+    read.onsuccess = () => {
+      const raw = read.result;
+      if (raw === undefined) return;
+      try {
+        tx.objectStore(STORE).put(C.migrate(raw), KEY);
+      } catch (error) {
+        fail(new DataProblem(error instanceof C.RuleError ? error.message.replace(/。$/, '') : '無法轉換資料', raw));
+        tx.abort();
+      }
+    };
+  }
+
   function open() {
     opening ??= new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-      request.onblocked = () => reject(new Error('其他畫面正在使用舊版資料，請關閉其他畫面再試一次。'));
-      request.onerror = () => reject(request.error);
+      let problem = null;
+      const request = indexedDB.open(DB_NAME, C.SCHEMA);
+      request.onupgradeneeded = (event) => upgrade(request, event, (error) => { problem = error; });
+      request.onblocked = () => reject(new Error('其他畫面正在使用舊版 app，請關閉其他畫面再試一次。'));
+      request.onerror = () => reject(problem ?? (request.error?.name === 'VersionError'
+        ? new Error('資料是更新的版本做的，請更新 app。') : request.error));
       request.onsuccess = () => {
         const db = request.result;
         const reset = () => { opening = null; };

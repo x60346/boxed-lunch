@@ -5,7 +5,32 @@
   const Store = BentoStore;
   const Icons = BentoIcons;
   const METHODS = ['炒', '煎', '燙', '蒸', '滷', '烤', '炸', '涼拌', '生食'];
-  const TABS = [['box', '便', '便當'], ['list', '暦', '總覽'], ['stock', '蔵', '庫存'], ['money', '帳', '記帳'], ['settings', '設', '設定']];
+  // 底部選單的順序：便當在中間，圖示較大（主要畫面）。圖示是自己畫的線條，f 是可以填色的部分。
+  const TABS = [
+    ['list', '總覽', '<path class="f" d="M5.5 8c7-.8 14-.6 21-.2.6 6.4.5 12.5 0 18.7-7 .7-14 .6-21 .1-.6-6.3-.5-12.4 0-18.6z"/><path d="M11 4.2l.2 5.5M21 4l-.2 5.8"/><path d="M5.4 14c7 .4 14-.3 21.3.1M11 20l2.5.1M18.5 19.8l2.6.2"/>'],
+    ['stock', '庫存', '<path class="f" d="M8.5 4.5c5-.6 10-.5 15.2 0 .5 7.8.4 15.4-.1 23-5 .5-10 .4-15 0-.6-7.7-.5-15.3-.1-23z"/><path d="M8.3 13.3c5 .5 10-.2 15.4.1M12 8l.1 2.4M12 17l-.1 4.5"/>'],
+    ['box', '便當', '<path class="f" d="M4 9.5c.2-1.9 1.6-2.5 3.5-2.6 6-.4 12-.3 17.6.1 2 .2 3 1 3.1 2.8.3 4.3.3 8.5-.1 12.7-.2 1.8-1.3 2.5-3 2.6-6 .4-12 .3-18-.1-2.1-.2-3.1-1-3.2-2.7-.3-4.3-.2-8.5.1-12.8z"/><path d="M15.6 7.2c.4 6 .3 12-.1 17.6M15.8 15.6c4 .4 8-.1 12.2.2"/>'],
+    ['money', '記帳', '<path class="f" d="M6.5 4.6c6.5-.5 12.7-.4 19 0 .6 7.6.5 15.2 0 22.8-6.4.6-12.6.5-19 0-.5-7.6-.5-15.2 0-22.8z"/><path d="M11.3 4.6c.4 7.6.3 15.2 0 22.8M15 11c2.5.3 4.6-.1 7 .1M15 16.3c2 .2 4-.1 6 0"/>'],
+    ['settings', '設定', '<path d="M4 10.2c8-.4 16 .3 24-.1M4 22c8 .4 16-.2 24 .1"/><path class="f" d="M20 6.2c2.3-.1 3.9 1.6 3.8 3.9-.1 2.2-1.7 3.8-3.9 3.7-2.2 0-3.7-1.7-3.7-3.9.1-2.1 1.7-3.6 3.8-3.7z"/><path class="f" d="M12 18.2c2.3-.1 3.9 1.6 3.8 3.9-.1 2.2-1.7 3.8-3.9 3.7-2.2 0-3.7-1.7-3.7-3.9.1-2.1 1.7-3.6 3.8-3.7z"/>'],
+  ];
+  // 按鈕裡的小線條圖示。
+  const ICO = {
+    plus: '<path d="M12 4.5v15M4.5 12h15"/>',
+    edit: '<path d="M4 20l1.2-4.4L15.6 5.2l3.2 3.2L8.4 18.8zM13.4 7.4l3.2 3.2"/>',
+    trash: '<path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6"/>',
+    fridge: '<path d="M7 3.5h10v17H7zM7 10h10M10 6v2M10 13v3"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.5M4.5 12h.5M4.5 18h.5"/>',
+    calendar: '<path d="M4.5 6.5h15v13h-15zM4.5 10.5h15M8.5 4v4M15.5 4v4"/>',
+    grid: '<path d="M5 5h5.5v5.5H5zM13.5 5H19v5.5h-5.5zM5 13.5h5.5V19H5zM13.5 13.5H19V19h-5.5z"/>',
+    left: '<path d="M15 5l-7 7 7 7"/>',
+    right: '<path d="M9 5l7 7-7 7"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+  };
+  function ico(name) {
+    const span = document.createElement('span');
+    span.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICO[name]}</svg>`; // 固定的圖案，沒有使用者輸入。
+    return span.firstChild;
+  }
   const DELETE_MODES = [['return', '退回庫存'], ['other', '記為其他料理'], ['waste', '記為丟掉']];
   const CARD_PAGE = 30;
 
@@ -13,6 +38,7 @@
   let tab = 'box';
   let draft = null; // 正在編輯的便當，按「儲存便當」後才會存進資料庫。
   let draftBase = '';
+  let selected = null; // 便當盒裡選取的是第幾道菜（B9）。
   let busy = false;
   let stale = false; // 有最新資料還沒顯示，要等編輯畫面關閉後再更新。
   let missed = false; // 儲存期間收到更新通知，儲存後要再讀取一次。
@@ -36,6 +62,11 @@
   const sheetOpen = () => Boolean(document.querySelector('dialog[open]'));
   const monthLabel = (month) => `${Number(month.slice(0, 4))} 年 ${Number(month.slice(5))} 月`;
   const tenthsText = (value) => (value == null ? '' : C.formatTenths(value));
+  // 「12月2日（三）」
+  function dayLabel(date) {
+    const [y, m, d] = date.split('-').map(Number);
+    return `${m}月${d}日（${'日一二三四五六'[new Date(y, m - 1, d).getDay()]}）`;
+  }
 
   function shiftMonth(month, step) {
     const [y, m] = month.split('-').map(Number);
@@ -49,7 +80,7 @@
       if (value == null || value === false) continue;
       if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
       else if (key === 'class') element.className = value;
-      else if (key === 'style') Object.assign(element.style, value);
+      else if (key === 'style') for (const [name, one] of Object.entries(value)) { if (name.startsWith('--')) element.style.setProperty(name, one); else element.style[name] = one; }
       else if (key === 'value') continue; // 選項加進去以後才能設定。
       else element.setAttribute(key, value === true ? '' : value);
     }
@@ -177,7 +208,7 @@
   }
 
   // 執行會寫入資料庫的動作。同時只能執行一個，避免連按兩次就存兩筆。
-  async function write(action, { sheet, done, confirm } = {}) {
+  async function write(action, { sheet, done, confirm, onfail } = {}) {
     if (busy) return false;
     setBusy(true);
     sheet?.fail(null);
@@ -196,7 +227,8 @@
     if (problem) {
       if (confirm && problem.code === 'CONFIRM') return confirm(problem);
       if (problem.code === 'STALE') await reload();
-      if (sheet) sheet.fail(problem);
+      if (onfail) onfail(problem);
+      else if (sheet) sheet.fail(problem);
       else toast(explain(problem));
       return false;
     }
@@ -222,6 +254,18 @@
     if (tab === 'settings') render();
   }
 
+  // ---------- 這支手機的偏好（不放進備份） ----------
+
+  const PREF = 'boxed-lunch-pref-';
+  function pref(key, value) {
+    try {
+      if (value === undefined) return localStorage.getItem(PREF + key);
+      localStorage.setItem(PREF + key, value);
+    } catch { /* 無法儲存時，維持預設值。 */ }
+    return value ?? null;
+  }
+  const positionSetting = () => pref('position') === 'on';
+
   // ---------- 正在編輯的便當 ----------
 
   function defaultMeal() {
@@ -231,6 +275,7 @@
   }
 
   function setDraft(bento) {
+    selected = null;
     draft = { ...copy(bento), epoch: state.epoch };
     draftBase = JSON.stringify(draft);
   }
@@ -291,7 +336,14 @@
       draft = { ...copy(saved), epoch: next.epoch };
       draftBase = JSON.stringify(draft);
       return next;
-    }, { done: '便當已儲存，庫存也更新了。' });
+    }, {
+      done: '便當已儲存，庫存也更新了。',
+      onfail: (problem) => {
+        render();
+        toast(problem instanceof C.RuleError ? `沒有儲存：${problem.message}` : explain(problem));
+        document.querySelector('#box .dish.blocked')?.scrollIntoView({ block: 'center' });
+      },
+    });
   }
 
   async function copyDraft() {
@@ -338,75 +390,237 @@
   // ---------- 便當盒 ----------
 
   const percent = (value, total) => `${(value / total) * 100}%`;
-  const place = (size, x, y) => ({
-    left: percent(x, C.COLS), top: percent(y, C.ROWS), width: percent(C.SIZES[size].w, C.COLS), height: percent(C.SIZES[size].h, C.ROWS),
+  const place = (dish, x = dish.x, y = dish.y) => ({
+    left: percent(x, C.COLS), top: percent(y, C.ROWS), width: percent(dish.w, C.COLS), height: percent(dish.h, C.ROWS),
   });
-  function dishClass(size) {
-    const { w, h: height } = C.SIZES[size];
+  function dishClass(dish) {
+    const { w, h: height } = dish;
     return `dish${height === 1 ? ' wide-low' : ''}${w * height >= 12 ? ' big' : ''}`;
   }
 
   function thumb(bento, mini = false) {
     return h('div', { class: `bento thumb${mini ? ' mini' : ''}`, 'aria-hidden': 'true' },
       h('div', { class: 'inside' }, bento.dishes.map((dish) => h('div', {
-        class: 'dish', style: { ...place(dish.size, dish.x, dish.y), background: Icons.color(dish.icon) },
+        class: 'dish', style: { ...place(dish), '--fill': Icons.color(dish.icon) },
       }, Icons.draw(dish.icon)))));
   }
 
+  // ---------- 便當盒的操作：點選、長按拖曳、四角拉伸 ----------
+
+  const HOLD_MS = 350; // 按住多久才開始拖曳。手指一動就算滑動畫面，不會移動菜。
+  const MOVE_SLOP = 8; // 手指晃動多少 px 以內，仍然算按著不動。
+  const CORNERS = [['tl', '左上角'], ['tr', '右上角'], ['bl', '左下角'], ['br', '右下角']];
+
+  // 營養狀態的小圖示（U5）。名稱寫在格子的說明裡，螢幕閱讀器會讀出來。
+  const NUTRITION_MARKS = {
+    none: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.4 2"/>',
+    stale: '<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+    manual: '<path d="M3 13l1-3.2 7-7 2.2 2.2-7 7zM9.6 4.2l2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+    gpt: '<path d="M8 2l1.4 4.6L14 8l-4.6 1.4L8 14l-1.4-4.6L2 8l4.6-1.4z" fill="currentColor"/>',
+  };
+  function nutritionMark(status) {
+    const mark = h('span', { class: `nut ${status === 'none' || status === 'stale' ? 'warn' : 'ok'}`, 'aria-hidden': 'true', 'data-status': status });
+    mark.innerHTML = `<svg viewBox="0 0 16 16" focusable="false">${NUTRITION_MARKS[status]}</svg>`; // 固定的圖案，沒有使用者輸入。
+    return mark;
+  }
+
+  // 便當盒裡沒有菜的小格。
+  function emptyCells(dishes) {
+    const cells = [];
+    for (let y = 0; y < C.ROWS; y += 1) {
+      for (let x = 0; x < C.COLS; x += 1) {
+        if (!dishes.some((d) => x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h)) cells.push({ x, y });
+      }
+    }
+    return cells;
+  }
+
+  function tapEmpty(x, y) {
+    if (selected !== null) {
+      selected = null; // B9：已經選取一道菜時，點空格只會取消選取。
+      render();
+      return;
+    }
+    const spot = C.addSpot(draft.dishes, x, y);
+    if (spot) editDish(-1, spot);
+    else toast('這裡放不下新的菜。最小是 2×2 或 3×1，可以先縮小或移動旁邊的菜。');
+  }
+
+  // 長按拖曳（B3）。拖曳中就照交換規則顯示每道菜的新位置，放開後用同一個結果。
   function enableDrag(tile, inside, index) {
-    let start = null;
-    let drop = null;
-    let target = null;
-    const reset = () => {
-      drop?.remove();
+    let press = null;
+    let drag = null;
+    const marks = [];
+    const others = () => [...inside.querySelectorAll('.dish')].filter((one) => one !== tile);
+    const showResult = (result, target) => {
+      marks.splice(0).forEach((one) => one.remove());
+      const frame = h('div', { class: `drop${result.ok ? '' : ' bad'}`, style: place(target) },
+        !result.ok && h('span', { class: 'drop-label' }, '空間不足'));
+      marks.push(inside.appendChild(frame));
+      for (const other of others()) {
+        const i = Number(other.dataset.index);
+        const moved = result.ok && result.moved.includes(i);
+        Object.assign(other.style, place(moved ? result.dishes[i] : draft.dishes[i]));
+        other.classList.toggle('shifting', moved);
+      }
+      $('box-drag').textContent = result.ok ? (result.moved.length ? '放開後會交換位置。' : '放開後放在這裡。') : '空間不足，放開後會回到原位。';
+    };
+    const stop = () => {
+      clearTimeout(press?.timer);
+      press = null;
+      if (!drag) return;
+      drag = null;
+      marks.splice(0).forEach((one) => one.remove());
       tile.classList.remove('dragging');
       tile.style.transform = '';
-      start = null;
-      drop = null;
-      target = null;
+      inside.classList.remove('moving');
+      for (const other of others()) {
+        Object.assign(other.style, place(draft.dishes[Number(other.dataset.index)]));
+        other.classList.remove('shifting');
+      }
+      $('box-drag').textContent = '';
     };
-    tile.addEventListener('pointerdown', (event) => {
-      if (!event.isPrimary || event.button !== 0) return;
-      start = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
-      tile.dataset.dragged = '';
-      tile.setPointerCapture(event.pointerId);
-    });
-    tile.addEventListener('pointermove', (event) => {
-      if (!start || event.pointerId !== start.pointer) return;
-      const dx = event.clientX - start.x;
-      const dy = event.clientY - start.y;
-      if (!drop && Math.hypot(dx, dy) < 8) return; // 手指稍微晃動，仍然算點選。
+    const move = (event) => {
       const dish = draft.dishes[index];
       const area = inside.getBoundingClientRect();
-      target = {
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      const clamp = (value, max) => Math.min(Math.max(value, 0), max);
+      const target = {
         ...dish,
-        x: Math.round(dish.x + dx / (area.width / C.COLS)),
-        y: Math.round(dish.y + dy / (area.height / C.ROWS)),
+        x: clamp(Math.round(dish.x + dx / (area.width / C.COLS)), C.COLS - dish.w),
+        y: clamp(Math.round(dish.y + dy / (area.height / C.ROWS)), C.ROWS - dish.h),
       };
-      if (!drop) {
-        drop = inside.appendChild(h('div', { class: 'drop' }));
-        tile.classList.add('dragging');
-        tile.dataset.dragged = 'yes';
-      }
       tile.style.transform = `translate(${dx}px, ${dy}px)`;
-      Object.assign(drop.style, place(target.size, target.x, target.y));
-      drop.classList.toggle('bad', !C.canPlace(draft.dishes.filter((_, i) => i !== index), target));
+      if (drag.target && drag.target.x === target.x && drag.target.y === target.y) return;
+      drag.target = target;
+      drag.result = C.dropDish(draft.dishes, index, target.x, target.y);
+      showResult(drag.result, target);
+    };
+    const begin = () => {
+      if (!press || busy) return;
+      try {
+        tile.setPointerCapture(press.pointer);
+      } catch {
+        press = null;
+        return; // 手指已經離開。
+      }
+      drag = { x: press.x, y: press.y, target: null, result: null };
+      press = null;
+      tile.dataset.dragged = 'yes';
+      tile.classList.add('dragging');
+      inside.classList.add('moving');
+      if (selected !== index) {
+        selected = index; // 拿起來時同時選取。
+        inside.querySelectorAll('.dish.selected').forEach((one) => one.classList.remove('selected'));
+        tile.classList.add('selected');
+      }
+      move({ clientX: drag.x, clientY: drag.y });
+    };
+    tile.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0 || busy || event.target.closest('.handle')) return;
+      tile.dataset.dragged = '';
+      press = { x: event.clientX, y: event.clientY, pointer: event.pointerId, timer: setTimeout(begin, HOLD_MS) };
     });
-    tile.addEventListener('pointerup', (event) => {
-      if (!start || event.pointerId !== start.pointer) return;
-      const goal = target;
-      reset();
-      if (!goal || busy) return;
-      if (C.canPlace(draft.dishes.filter((_, i) => i !== index), goal)) {
-        Object.assign(draft.dishes[index], { x: goal.x, y: goal.y });
-        render();
-      } else toast('這裡放不下：會和其他菜重疊，或超出便當盒。已經放回原位。');
+    tile.addEventListener('pointermove', (event) => {
+      if (press && event.pointerId === press.pointer && Math.hypot(event.clientX - press.x, event.clientY - press.y) > MOVE_SLOP) {
+        clearTimeout(press.timer); // 在滑動畫面，不是要拖曳。
+        press = null;
+      }
+      if (drag) move(event);
     });
-    tile.addEventListener('pointercancel', reset);
-    // 不讓瀏覽器把拖曳當成滑動；否則放開後馬上按其他按鈕，可能會沒有反應。
+    tile.addEventListener('pointerup', () => {
+      const result = drag?.result;
+      const index2 = index;
+      const dragged = Boolean(drag);
+      stop();
+      if (!dragged) return;
+      if (result?.ok) result.dishes.forEach((spot, i) => Object.assign(draft.dishes[i], { x: spot.x, y: spot.y }));
+      selected = index2;
+      render();
+      if (result && !result.ok) toast('空間不足，已經放回原位。');
+    });
+    tile.addEventListener('pointercancel', stop);
+    tile.addEventListener('contextmenu', (event) => event.preventDefault()); // 長按時不要跳出選單。
+    // 拖曳時不讓瀏覽器捲動畫面；還沒開始拖曳時，可以正常滑動。
     tile.addEventListener('touchmove', (event) => {
-      if (drop && event.cancelable) event.preventDefault();
+      if (drag && event.cancelable) event.preventDefault();
     }, { passive: false });
+  }
+
+  // 四角拉伸（B10）：拉的角跟著手指，對角不動，碰到其他菜或邊界就停住。
+  function enableStretch(handle, tile, inside, index, corner) {
+    let active = null;
+    const sizeTag = () => tile.querySelector('.size-tag');
+    handle.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || busy) return;
+      event.stopPropagation();
+      try { handle.setPointerCapture(event.pointerId); } catch { /* 手指已經離開時，照樣可以拉。 */ }
+      active = { pointer: event.pointerId, rect: null };
+      tile.classList.add('stretching');
+      handle.classList.add('active');
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (!active || event.pointerId !== active.pointer) return;
+      const area = inside.getBoundingClientRect();
+      const x = Math.floor(((event.clientX - area.left) / area.width) * C.COLS);
+      const y = Math.floor(((event.clientY - area.top) / area.height) * C.ROWS);
+      active.rect = C.stretchDish(draft.dishes, index, corner, x, y);
+      Object.assign(tile.style, place(active.rect));
+      sizeTag().textContent = `${active.rect.w}×${active.rect.h}`;
+      $('box-drag').textContent = `${active.rect.w}×${active.rect.h}`;
+    });
+    const end = (apply) => () => {
+      if (!active) return;
+      const { rect } = active;
+      active = null;
+      tile.classList.remove('stretching');
+      handle.classList.remove('active');
+      $('box-drag').textContent = '';
+      if (apply && rect) Object.assign(draft.dishes[index], rect);
+      render();
+    };
+    handle.addEventListener('pointerup', end(true));
+    handle.addEventListener('pointercancel', end(false));
+    handle.addEventListener('click', (event) => event.stopPropagation());
+    handle.addEventListener('touchmove', (event) => { if (active && event.cancelable) event.preventDefault(); }, { passive: false });
+  }
+
+  function dishTile(inside, dish, index, { problem, status }) {
+    const isSelected = selected === index;
+    const [statusText] = NUTRITION_LABELS[status];
+    const tile = h('button', {
+      type: 'button',
+      class: `${dishClass(dish)}${problem ? ' blocked' : ''}${isSelected ? ' selected' : ''}`,
+      'data-dish': dish.name,
+      'data-index': index,
+      'aria-pressed': String(isSelected),
+      'aria-label': `${problem ? `${problem}，不能儲存。` : ''}${dish.name}，${dish.w}×${dish.h}，營養${statusText}。${isSelected ? '再點一次可以編輯。' : '點一下選取。'}`,
+      style: place(dish),
+      onclick: () => {
+        if (tile.dataset.dragged === 'yes') {
+          tile.dataset.dragged = '';
+          return;
+        }
+        if (selected === index) editDish(index);
+        else {
+          selected = index;
+          render();
+        }
+      },
+    }, Icons.draw(dish.icon), h('div', { class: 'words' }, h('span', {}, dish.name),
+      problem && h('span', { class: 'alert' }, `！${problem}`)),
+    nutritionMark(status),
+    h('span', { class: 'size-tag', 'aria-hidden': 'true' }));
+    if (isSelected) {
+      for (const [corner, name] of CORNERS) {
+        const handle = h('span', { class: `handle ${corner}`, 'data-corner': corner, title: `拉${name}改大小` });
+        enableStretch(handle, tile, inside, index, corner);
+        tile.append(handle);
+      }
+    }
+    enableDrag(tile, inside, index);
+    return tile;
   }
 
   const NUTRITION_LABELS = { none: ['未計算', 'warn'], stale: ['需要重算', 'warn'], manual: ['手動填寫', 'ok'], gpt: ['ChatGPT 估算', 'ok'] };
@@ -418,44 +632,72 @@
   const nutritionRows = (values) => C.NUTRIENTS.map((one, i) => h('tr', {},
     h('th', { scope: 'row' }, one.label), h('td', {}, `${C.formatTenths(values[i])} ${one.unit}`)));
 
+  function blockedLabel(dish, code) {
+    if (code === 'DATE') return '日期不符';
+    if (code === 'SHORT') return dish.source === 'cooked' ? '份數不夠' : '庫存不夠';
+    return '不能儲存';
+  }
+
   function drawBox() {
     const result = preview(draft);
-    const inside = h('div', { class: 'inside', id: 'box' }, !draft.dishes.length && h('p', { class: 'hint' }, '便當盒還是空的。\n按下方的「＋ 加一道菜」開始。'));
+    const blocked = new Map((result.error?.dishes ?? []).map((one) => [one.index, one.code]));
+    if (selected !== null && !draft.dishes[selected]) selected = null;
+    const inside = h('div', { class: 'inside', id: 'box' });
+    // B11：空格顯示淡淡的「＋」，點一下就能加菜（B8）。
+    for (const { x, y } of emptyCells(draft.dishes)) {
+      inside.append(h('button', {
+        type: 'button', class: 'cell', 'data-cell': `${x},${y}`, style: place({ x, y, w: 1, h: 1 }),
+        'aria-label': selected === null ? `第 ${y + 1} 列第 ${x + 1} 欄，加一道菜` : '取消選取',
+        onclick: () => tapEmpty(x, y),
+      }, h('span', { 'aria-hidden': 'true' }, '＋')));
+    }
     draft.dishes.forEach((dish, index) => {
-      const cost = result.costs[index];
-      const [status, kind] = NUTRITION_LABELS[C.dishNutrition(state, dish).status];
-      const tile = h('button', {
-        type: 'button',
-        class: dishClass(dish.size),
-        'data-dish': dish.name,
-        'aria-label': `編輯${dish.name}，${C.SIZES[dish.size].label}${cost == null ? '' : `，${money(cost)}`}，營養${status}`,
-        style: { ...place(dish.size, dish.x, dish.y), background: Icons.color(dish.icon) },
-        onclick: () => {
-          if (tile.dataset.dragged !== 'yes') editDish(index);
-          tile.dataset.dragged = '';
-        },
-      }, Icons.draw(dish.icon), h('div', { class: 'words' }, h('span', {}, dish.name),
-        h('div', { class: 'line' }, cost != null && h('span', { class: 'price num' }, money(cost)), h('span', { class: `state ${kind}` }, status))));
-      enableDrag(tile, inside, index);
-      inside.append(tile);
+      const problem = blocked.has(index) ? blockedLabel(dish, blocked.get(index)) : '';
+      inside.append(dishTile(inside, dish, index, { problem, status: C.dishNutrition(state, dish).status }));
     });
-
+    const chosen = selected === null ? null : draft.dishes[selected];
+    const chosenBar = chosen && (() => {
+      const [statusText, kind] = NUTRITION_LABELS[C.dishNutrition(state, chosen).status];
+      const cost = result.costs[selected];
+      return h('div', { class: 'dish-bar', id: 'dish-bar' },
+        h('div', { class: 'stack tight grow' },
+          h('b', { id: 'chosen-name' }, chosen.name),
+          h('span', { class: 'row wrap' },
+            h('span', { class: 'num', id: 'chosen-cost' }, cost == null ? '還不能計算' : money(cost)),
+            h('span', { class: `tag ${kind}`, id: 'chosen-nutrition' }, statusText))),
+        button([ico('edit'), h('span', {}, '編輯')], () => editDish(selected), '', { id: 'edit-dish' }),
+        button([ico('trash'), h('span', {}, '移除')], () => {
+          draft.dishes.splice(selected, 1);
+          selected = null;
+          render();
+        }, 'danger', { id: 'remove-chosen' }));
+    })();
     const nutrition = C.bentoNutrition(state, draft);
     const saved = draft.id != null;
     const bar = h('div', { class: 'savebar' });
+    const unsaved = h('b', { id: 'box-unsaved' });
+    const why = result.error && h('div', { class: 'why', role: 'status', id: 'box-error' },
+      h('b', {}, '還不能儲存'),
+      h('p', {}, result.error instanceof C.RuleError ? result.error.message : '無法試算成本。'),
+      blocked.size > 0 && h('p', {}, '請修改紅框的菜，或補登購買。'));
     const drawBar = () => {
       const dirty = isDirty();
-      bar.classList.toggle('active', dirty); // 有修改時，按鈕才固定在下方。
+      unsaved.textContent = dirty ? '還沒儲存' : '';
+      bar.classList.toggle('active', dirty); // 有修改時，原因和按鈕才固定在下方。
       bar.replaceChildren(
-        ...(dirty ? [button('放棄修改', async () => {
+        ...(dirty && !why ? [h('p', {}, unsaved)] : [unsaved]),
+        ...(why ? [why] : []),
+        h('div', { class: 'buttons' }, ...(dirty ? [button('放棄修改', async () => {
           if (!await canLeaveDraft()) return;
           const original = state.bentos.find((one) => one.id === draft.id);
           if (original) setDraft(original);
           else newDraft();
           render();
         }, '', { id: 'discard' })] : []),
-        button(dirty || !saved ? '儲存便當' : '已儲存', saveDraft, 'main grow', { id: 'save-bento', disabled: !dirty }),
+        button(dirty || !saved ? '儲存便當' : '已儲存', saveDraft, 'main grow', { id: 'save-bento', disabled: !dirty })),
       );
+      if (!dirty || why) unsaved.className = 'visually-hidden';
+      else unsaved.className = '';
       drawTabs();
     };
     const change = (key) => (event) => {
@@ -465,33 +707,32 @@
     drawBar();
 
     return h('div', { class: 'stack' },
-      h('div', { class: 'row between' },
-        h('h1', {}, saved ? '便當' : '新便當'),
-        saved && h('div', { class: 'row' },
-          button('＋ 新便當', async () => {
+      h('section', { class: 'cloth', 'aria-labelledby': 'box-title' },
+        h('h1', { class: 'visually-hidden', id: 'box-title' }, saved ? '便當' : '新便當'),
+        h('div', { class: 'when' },
+          h('label', { class: 'date-pick' }, h('span', { 'aria-hidden': 'true' }, dayLabel(draft.date)), ico('down'),
+            h('input', {
+              type: 'date', id: 'bento-date', 'aria-label': `吃的日期，${dayLabel(draft.date)}`, value: draft.date, onchange: (event) => {
+                if (!event.target.value) return;
+                draft.date = event.target.value;
+                render(); // 日期會影響可以使用的庫存，所以要重新試算。
+              },
+            })),
+          h('select', { id: 'bento-meal', 'aria-label': '餐別', value: draft.meal, onchange: change('meal') },
+            C.MEALS.map((meal) => h('option', { value: meal }, meal))),
+          saved && button(ico('plus'), async () => {
             if (!await canLeaveDraft()) return;
             newDraft();
             render();
-          }, '', { id: 'new-bento' }))),
-      h('div', { class: 'row' },
-        h('input', {
-          type: 'date', id: 'bento-date', 'aria-label': '吃的日期', value: draft.date, onchange: (event) => {
-            draft.date = event.target.value;
-            render(); // 日期會影響可以使用的庫存，所以要重新試算。
-          },
-        }),
-        h('select', { id: 'bento-meal', 'aria-label': '餐別', value: draft.meal, onchange: change('meal') },
-          C.MEALS.map((meal) => h('option', { value: meal }, meal)))),
-      h('div', { class: 'bento' }, inside),
-      draft.dishes.length > 0 && h('p', { class: 'soft' }, '點一下可以編輯，按住可以拖曳。'),
-      button('＋ 加一道菜', () => editDish(-1), '', { id: 'add-dish' }),
-      result.error && h('p', { class: 'error', id: 'box-error' }, result.error instanceof C.RuleError ? result.error.message : '無法試算成本。'),
-      h('section', { class: 'card stack tight', id: 'box-summary' },
-        h('div', { class: 'row between' }, h('h2', {}, '便當花費'), h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '—' : money(result.total))),
-        isDirty() && h('p', { class: 'soft' }, '這是試算金額，儲存後才會扣庫存。'),
-        h('div', { class: 'row between' }, h('h2', {}, '營養'), !nutrition.complete && h('span', { class: 'tag warn', id: 'box-incomplete' }, '尚未算完')),
+          }, 'icon-button', { id: 'new-bento', 'aria-label': '新便當' })),
+        h('div', { class: 'bento' }, inside),
+        h('p', { class: 'visually-hidden', id: 'box-drag', 'aria-live': 'polite' }),
+        chosenBar),
+      h('section', { class: 'sums', id: 'box-summary', 'aria-label': '花費和營養' },
+        h('div', {}, h('span', {}, '便當花費'), h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
+        h('div', {}, h('span', {}, '營養'), nutrition.complete ? h('span') : h('b', { id: 'box-incomplete' }, '尚未算完')),
         nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values))),
-        h('p', { class: 'soft' }, '營養是估算值，不能當成醫療依據。')),
+        h('p', {}, '營養是估算值，不能當成醫療依據。')),
       field('便當 memo', h('textarea', { id: 'bento-memo', maxlength: 500, value: draft.memo, oninput: change('memo') })),
       saved && h('div', { class: 'row' },
         button('複製便當', copyDraft, 'grow', { id: 'copy-bento' }),
@@ -502,30 +743,42 @@
   // ---------- 編輯材料、調味料和營養（菜色和做好的菜共用） ----------
 
   // saved 傳回這份紀錄已經儲存的材料。減少用量後，退出來的材料也可以選用。
+  // 編輯畫面的一組：標題在左邊，內容在右邊（放不下時，內容移到標題下面）。
+  const group = (title, ...body) => h('section', { class: 'group' }, h('h3', {}, title), h('div', { class: 'group-body' }, ...body));
+  // 收起來的區塊；已經填過內容時，標題旁邊會顯示填了什麼（U2）。
+  function fold(title, filled, body, more = {}) {
+    const summary = h('summary', {}, h('span', {}, title), filled && h('span', { class: 'has' }, filled), ico('down'));
+    return h('details', { class: 'fold', open: more.open || null, id: more.id }, summary, h('div', { class: 'fold-body' }, body));
+  }
+  const COMMON_METHODS = ['煎', '炒', '滷', '烤', '蒸'];
+
   function mixEditor(record, { onchange, date, saved, locked = false }) {
     const form = {
       items: record.items.map((item) => ({ ...item, text: tenthsText(item.qty) })),
       seasonings: copy(record.seasonings),
       method: record.method,
     };
-    const itemsBox = h('div', { class: 'stack' });
+    const itemsBox = h('div', { class: 'stack tight' });
     const seasoningBox = h('div', { class: 'stack tight' });
 
     function drawItems() {
       const free = C.freeByBatch(state);
-      const inStock = (id) => C.stockOf(state, id);
       const own = saved();
-      const ownText = (material, qty) => (qty > 0 ? `，原本用了 ${amount(material, qty)}` : '');
       const ownQty = (id) => sumOf(own.filter((one) => one.materialId === id), 'qty');
       const ownBatch = (id) => sumOf(own.flatMap((one) => one.allocs).filter((alloc) => alloc.batchId === id), 'qty');
+      // S13、S14：剩餘量包含這道菜原本用的；總量只加總還有剩的批次。
+      const left = (id) => C.stockOf(state, id) + ownQty(id);
+      const total = (id) => sumOf(state.batches.filter((batch) => batch.materialId === id && (free.get(batch.id) ?? 0) + ownBatch(batch.id) > 0), 'qty');
+      const stockText = (one) => `${C.formatTenths(left(one.id))}／${amount(one, total(one.id))}`;
       itemsBox.replaceChildren(...form.items.map((item, index) => {
         const material = materialOf(item.materialId);
         const batches = state.batches.filter((batch) => batch.materialId === item.materialId
-          && (free.get(batch.id) > 0 || batch.id === item.batchId || ownBatch(batch.id) > 0)).sort(C.byPurchase);
+          && ((free.get(batch.id) ?? 0) > 0 || batch.id === item.batchId || ownBatch(batch.id) > 0)).sort(C.byPurchase);
         const lostBatch = item.batchId !== null && !batches.some((batch) => batch.id === item.batchId);
-        const options = state.materials.filter((one) => inStock(one.id) > 0 || ownQty(one.id) > 0 || one.id === item.materialId);
-        return h('div', { class: 'part stack tight item' },
-          h('div', { class: 'row' },
+        const chosenBatch = state.batches.find((batch) => batch.id === item.batchId);
+        const options = state.materials.filter((one) => left(one.id) > 0 || one.id === item.materialId);
+        return h('div', { class: 'item' },
+          h('div', { class: 'item-line' },
             h('select', {
               class: 'item-material', 'aria-label': '材料', value: item.materialId, disabled: locked, onchange: (event) => {
                 item.materialId = Number(event.target.value);
@@ -535,29 +788,30 @@
                 onchange();
               },
             }, !material && h('option', { value: item.materialId }, '（已刪除的材料）'),
-            options.map((one) => h('option', { value: one.id }, `${one.name}（庫存 ${amount(one, inStock(one.id))}${ownText(one, ownQty(one.id))}）`))),
+            options.map((one) => h('option', { value: one.id }, `${one.name}　${stockText(one)}`))),
+            h('label', { class: 'qty' },
+              numberInput({
+                class: 'item-qty', 'aria-label': `${material?.name ?? '材料'}的用量`, value: item.text, disabled: locked, oninput: (event) => {
+                  item.text = event.target.value;
+                  onchange();
+                },
+              }),
+              h('span', {}, material?.unit ?? '')),
             !locked && button('✕', () => {
               form.items.splice(index, 1);
               drawItems();
               onchange();
             }, 'plain icon-button', { 'aria-label': `移除${material?.name ?? '已刪除的材料'}` })),
-          h('div', { class: 'two' },
-            field(material ? `用量（${material.unit}）` : '用量', numberInput({
-              class: 'item-qty', value: item.text, disabled: locked, oninput: (event) => {
-                item.text = event.target.value;
-                onchange();
-              },
-            })),
-            field('用哪一批', h('select', {
-              class: 'item-batch', value: item.batchId ?? '', disabled: locked, onchange: (event) => {
-                item.batchId = event.target.value ? Number(event.target.value) : null;
-                onchange();
-              },
-            }, h('option', { value: '' }, '先買的先扣'), lostBatch && h('option', { value: item.batchId }, '（已刪除的批次）'),
-            batches.map((batch) => h('option', { value: batch.id },
-              `${batch.date}・剩 ${amount(material, free.get(batch.id))}${ownText(material, ownBatch(batch.id))}`))))));
+          fold('批次', chosenBatch ? chosenBatch.date : '', h('select', {
+            class: 'item-batch', 'aria-label': '用哪一批', value: item.batchId ?? '', disabled: locked, onchange: (event) => {
+              item.batchId = event.target.value ? Number(event.target.value) : null;
+              drawItems();
+              onchange();
+            },
+          }, h('option', { value: '' }, '先買的先扣'), lostBatch && h('option', { value: item.batchId }, '（已刪除的批次）'),
+          batches.map((batch) => h('option', { value: batch.id },
+            `${batch.date} 買的・剩 ${amount(material, (free.get(batch.id) ?? 0) + ownBatch(batch.id))}`)))));
       }));
-      if (!form.items.length) itemsBox.append(h('p', { class: 'soft' }, '還沒選材料。'));
     }
 
     function addItem(materialId) {
@@ -582,46 +836,62 @@
       onchange();
     }
 
+    const seasoningText = () => form.seasonings.filter((one) => one.name.trim()).map((one) => `${one.name.trim()} ${one.amount.trim()}`.trim()).join('、');
     function drawSeasonings() {
       seasoningBox.replaceChildren(...form.seasonings.map((one, index) => h('div', { class: 'row' },
-        textInput({ 'aria-label': '調味料名稱', placeholder: '例如：油', maxlength: 20, value: one.name, oninput: (event) => { one.name = event.target.value; onchange(); } }),
-        textInput({ 'aria-label': '調味料用量', placeholder: '例如：1 小匙', maxlength: 20, value: one.amount, oninput: (event) => { one.amount = event.target.value; onchange(); } }),
+        textInput({ 'aria-label': '調味料名稱', placeholder: '例如：醬油', maxlength: 20, value: one.name, oninput: (event) => { one.name = event.target.value; onchange(); } }),
+        textInput({ 'aria-label': '調味料用量', placeholder: '例如：5ml', maxlength: 20, value: one.amount, oninput: (event) => { one.amount = event.target.value; onchange(); } }),
         button('✕', () => {
           form.seasonings.splice(index, 1);
           drawSeasonings();
           onchange();
-        }, 'plain icon-button', { 'aria-label': '移除這個調味料' }))));
+        }, 'plain icon-button', { 'aria-label': '移除這個調味料' }))),
+      button([ico('plus'), h('span', {}, '加調味料')], () => {
+        form.seasonings.push({ name: '', amount: '' });
+        drawSeasonings();
+      }, 'soft-button'));
     }
 
     drawItems();
     drawSeasonings();
-    const method = h('div', { class: 'stack tight' },
-      field('料理方式', textInput({ class: 'method', list: 'methods', maxlength: 30, placeholder: '例如：炒', value: form.method, oninput: (event) => { form.method = event.target.value; onchange(); } })),
-      h('datalist', { id: 'methods' }, METHODS.map((one) => h('option', { value: one }))));
-    const materials = h('section', { class: 'stack tight' },
-      h('h3', {}, '材料'),
-      h('p', { class: 'soft' }, '填下鍋前的用量，從庫存扣除。'),
+
+    // 料理方式：常用的用按鈕選，「其他」可以自己輸入（U2）。
+    const methodInput = textInput({ class: 'method', 'aria-label': '其他料理方式', list: 'methods', maxlength: 30, placeholder: '例如：涼拌', value: COMMON_METHODS.includes(form.method) ? '' : form.method,
+      oninput: (event) => { form.method = event.target.value; onchange(); } });
+    const methodPicked = () => (COMMON_METHODS.includes(form.method) ? form.method : (form.method || otherOpen ? 'other' : ''));
+    let otherOpen = Boolean(form.method) && !COMMON_METHODS.includes(form.method);
+    const methodBox = h('div', { class: 'stack tight' });
+    const drawMethod = () => {
+      methodInput.hidden = methodPicked() !== 'other';
+      methodBox.replaceChildren(choices('料理方式', [...COMMON_METHODS.map((one) => [one, one]), ['other', '其他']], methodPicked(), (key) => {
+        if (key === 'other') {
+          otherOpen = true;
+          form.method = methodInput.value;
+        } else {
+          otherOpen = false;
+          form.method = key;
+        }
+        drawMethod();
+        onchange();
+        if (key === 'other') methodInput.focus();
+      }, { kind: 'methods', hideLabel: true }), methodInput, h('datalist', { id: 'methods' }, METHODS.map((one) => h('option', { value: one }))));
+    };
+    drawMethod();
+
+    const materials = group('材料',
       locked && h('p', { class: 'soft' }, '已經用過這道菜，所以不能改材料和份數。請先把用掉的份數退回。'),
       itemsBox,
-      !locked && h('div', { class: 'row wrap' },
-        button('＋ 從庫存選', () => addItem(), 'grow add-item'),
-        button('＋ 補登購買', () => purchaseSheet({ date: date() < today() ? date() : today(), onsaved: afterPurchase }), 'grow add-purchase')));
-    const seasonings = h('section', { class: 'stack tight' },
-      h('h3', {}, '油、鹽和調味料'),
-      h('p', { class: 'soft' }, '只用來算營養，不扣庫存，也不算進便當花費。'),
-      seasoningBox,
-      button('＋ 加調味料', () => {
-        form.seasonings.push({ name: '', amount: '' });
-        drawSeasonings();
-      }));
+      !locked && button([ico('plus'), h('span', {}, '加材料')], () => addItem(), 'soft-button add-item'),
+      !locked && button('補登購買', () => purchaseSheet({ date: date() < today() ? date() : today(), onsaved: afterPurchase }), 'plain add-purchase'));
+    const seasonings = fold('調味料', seasoningText(), seasoningBox, { id: 'seasonings' });
     return {
       materials,
-      method,
+      method: group('料理方式', methodBox),
       seasonings,
       refresh: drawItems,
       // 用量沒填好時會說明原因。
       read: () => ({
-        method: form.method,
+        method: form.method.trim(),
         seasonings: copy(form.seasonings),
         items: form.items.map((item) => {
           const material = materialOf(item.materialId);
@@ -639,17 +909,30 @@
     };
   }
 
+  // 營養：先選計算方式（N5、N8）。選手動才顯示五個輸入框。
+  // kind：items 是一般的菜（手動或 AI），cooked 是裝進便當的做好的菜（整批營養或手動），cook 是整批的做好的菜（手動或 AI）。
+  const MODE_CHOICES = {
+    items: [['manual', '手動'], ['ai', 'AI 計算']],
+    cooked: [['batch', '使用整批營養'], ['manual', '手動']],
+    cook: [['manual', '手動'], ['ai', 'AI 計算']],
+  };
+  const defaultMode = (kind) => (kind === 'cooked' ? 'batch' : 'ai');
+
   // readRecord 傳回目前的內容；內容還沒填好時會丟出錯誤。
-  function nutritionEditor(record, readRecord, resultOf) {
+  function nutritionEditor(record, readRecord, resultOf, { kind: startKind = 'items' } = {}) {
+    let kind = startKind;
+    let mode = record.nutritionMode ?? defaultMode(kind);
+    const startMode = mode;
     let current = record.nutrition ? copy(record.nutrition) : null;
-    let texts = C.NUTRIENTS.map((_, i) => tenthsText(current?.values[i]));
+    let texts = C.NUTRIENTS.map((_, i) => tenthsText(current?.source === 'manual' ? current.values[i] : null));
     let touched = false;
     let confirmed = false;
     // 每一項分別記住是依什麼內容填寫的。只改一項時，其他舊數值才不會跟著變成有效。
-    let bases = texts.map(() => current?.basis ?? null);
+    let bases = texts.map(() => (current?.source === 'manual' ? current.basis : null));
     const info = h('div', { class: 'stack tight' });
+    const modeBox = h('div', { class: 'nutri-modes' });
     const inputs = C.NUTRIENTS.map((one, i) => numberInput({
-      'data-nutrient': one.key, value: texts[i], oninput: (event) => {
+      'data-nutrient': one.key, 'aria-label': one.label, value: texts[i], oninput: (event) => {
         texts[i] = event.target.value;
         touched = true;
         // 之後再改材料，就會標示需要重算。
@@ -657,10 +940,14 @@
         update();
       },
     }));
+    const inputBox = h('div', { class: 'nutri' }, C.NUTRIENTS.map((one, i) => h('label', {}, h('span', {}, one.label),
+      h('span', { class: 'qty' }, inputs[i], h('span', {}, one.unit)))));
     const filled = () => texts.some((text) => text.trim());
 
     function read(value) {
-      if (!touched) return current;
+      if (mode === 'batch') return null;
+      if (mode === 'ai') return current?.source === 'gpt' ? current : null;
+      if (!touched) return current?.source === 'manual' ? current : null;
       if (!filled()) return null;
       const values = texts.map((text, i) => {
         if (!text.trim()) throw new C.RuleError('五項營養都要填；不填的話，請全部留空。');
@@ -672,36 +959,50 @@
       return { source: 'manual', values, basis: each.size === 1 ? [...each][0] : '' };
     }
 
+    function drawModes() {
+      modeBox.replaceChildren(choices('營養的計算方式', MODE_CHOICES[kind], mode, (key) => {
+        if (key === mode) return;
+        mode = key;
+        update();
+      }, { kind: 'even', hideLabel: true }));
+    }
+
     function update() {
+      inputBox.hidden = mode !== 'manual';
+      inputBox.style.display = inputBox.hidden ? 'none' : '';
       let result;
       try {
         const value = readRecord();
-        result = resultOf({ ...value, nutrition: read(value) });
+        result = resultOf({ ...value, nutritionMode: mode, nutrition: read(value) });
       } catch {
-        info.replaceChildren(h('p', { class: 'soft' }, '材料、份數和五項營養都填好後，會顯示狀態。'));
+        info.replaceChildren();
         return;
       }
-      info.replaceChildren(h('div', { class: 'row' }, nutritionTag(result)),
-        ...(result.shared && result.values ? [h('table', {}, h('tbody', {}, nutritionRows(result.values)))] : []),
-        ...(result.status === 'stale' && !result.shared ? [
-          h('p', { class: 'soft' }, '材料、用量或料理方式已經改變。請重新填寫五項；如果其他數值仍然正確，請按下面的按鈕。'),
-          button('數值仍然正確', () => {
-            const value = readRecord();
-            const now = C.nutritionBasis(state, value);
-            bases = bases.map(() => now);
-            if (!touched) current = { ...current, source: 'manual', basis: now };
-            confirmed = true;
-            update();
-          }, '', { class: 'still-right' })] : []),
-        ...(result.status === 'stale' && result.shared ? [h('p', { class: 'soft' }, '請到「庫存 → 做好的菜」更新整批營養。')] : []));
+      info.replaceChildren(h('div', { class: 'row wrap' }, nutritionTag(result),
+        mode === 'ai' && result.status === 'none' && h('span', { class: 'soft' }, '儲存後，可以一次交給 AI 計算。')),
+      ...(result.shared && result.values ? [h('table', {}, h('tbody', {}, nutritionRows(result.values)))] : []),
+      ...(result.status === 'stale' && mode === 'manual' ? [
+        h('p', { class: 'soft' }, '材料或料理方式改了。請重新填寫，或確認數值仍然正確。'),
+        button('數值仍然正確', () => {
+          const value = readRecord();
+          const now = C.nutritionBasis(state, value);
+          bases = bases.map(() => now);
+          if (!touched) current = { ...current, source: 'manual', basis: now };
+          confirmed = true;
+          update();
+        }, 'soft-button', { class: 'still-right soft-button' })] : []),
+      ...(result.status === 'stale' && result.shared ? [h('p', { class: 'soft' }, '請到「庫存 → 做好的菜」更新整批營養。')] : []));
     }
-    const note = h('p', { class: 'soft' });
+    drawModes();
     return {
-      element: h('section', { class: 'stack tight' },
-        h('h3', {}, '營養（可以不填）'), note, info,
-        h('div', { class: 'two' }, C.NUTRIENTS.map((one, i) => field(`${one.label}（${one.unit}）`, inputs[i])))),
-      setNote: (text) => { note.textContent = text; },
-      // 換成另一種來源時，舊的營養不再適用。
+      element: group('營養', modeBox, info, inputBox),
+      mode: () => mode,
+      // 換成另一種內容（材料或做好的菜）時，舊的營養不再適用。
+      setKind: (next) => {
+        kind = next;
+        mode = defaultMode(next);
+        drawModes();
+      },
       clear: () => {
         current = null;
         texts = texts.map(() => '');
@@ -712,19 +1013,20 @@
       },
       update,
       read,
-      isChanged: () => touched || confirmed,
+      isChanged: () => touched || confirmed || mode !== startMode,
     };
   }
 
   // ---------- 編輯一道菜 ----------
 
-  function editDish(index) {
+  // spot 是點空格時找到的位置和大小（B8）。
+  function editDish(index, spot = null) {
     const isNew = index < 0;
     const original = isNew ? {
-      name: '', icon: 'greens', size: 'quarter', x: 0, y: 0, method: '', memo: '', source: 'items', items: [],
+      name: '', icon: 'greens', w: 2, h: 2, x: 0, y: 0, ...spot, method: '', memo: '', source: 'items', items: [],
       cookId: null, portions: null, seasonings: [], nutrition: null,
     } : copy(draft.dishes[index]);
-    const form = { ...copy(original), portionsText: tenthsText(original.portions) || '1' };
+    const form = { ...copy(original), place: { x: original.x, y: original.y }, portionsText: tenthsText(original.portions) || '1' };
     const others = draft.dishes.filter((_, i) => i !== index);
     const costLine = h('p', { class: 'row between' });
     let mix;
@@ -736,7 +1038,8 @@
         ...(original.id == null ? {} : { id: original.id }),
         name: form.name.trim() || Icons.label(form.icon),
         icon: form.icon,
-        size: form.size,
+        w: form.w,
+        h: form.h,
         x: original.x,
         y: original.y,
         memo: form.memo,
@@ -747,6 +1050,7 @@
         cookId: null,
         portions: null,
         cookSeq: original.cookSeq ?? null,
+        nutritionMode: nutrition?.mode() ?? defaultMode(form.source === 'cooked' ? 'cooked' : 'items'),
       };
       if (form.source === 'items') return { ...base, ...mix.read() };
       if (form.cookId == null) throw new C.RuleError('請選擇做好的菜。');
@@ -754,12 +1058,16 @@
     }
 
     function positioned(dish) {
-      const size = C.SIZES[dish.size];
-      const near = { ...dish, x: Math.min(dish.x, C.COLS - size.w), y: Math.min(dish.y, C.ROWS - size.h) };
-      if (!isNew && C.canPlace(others, near)) return near;
-      const spot = C.findSpot(others, dish.size);
-      if (!spot) throw new C.RuleError(`便當盒放不下 ${size.label} 的菜。可以改小一點，或先移動、縮小其他菜。`);
-      return { ...dish, ...spot };
+      if (!C.canPlace(others, dish)) throw new C.RuleError(`這裡放不下 ${dish.w}×${dish.h} 的菜。請改小一點，或先移動、縮小其他菜。`);
+      return dish;
+    }
+
+    // B12：用位置設定移動時，照交換規則算出所有菜的新位置。
+    function moveResult(dish) {
+      const at = isNew ? others.length : index;
+      const dishes = [...others.slice(0, at), dish, ...others.slice(at)];
+      if (form.place.x === dish.x && form.place.y === dish.y) return { ok: true, dishes, moved: [], at };
+      return { ...C.dropDish(dishes, at, form.place.x, form.place.y), at };
     }
 
     function update() {
@@ -771,7 +1079,7 @@
         const dishes = copy(draft.dishes);
         dishes[at] = { ...dish, nutrition: null };
         const result = preview({ ...draft, dishes });
-        if (result.error) problem = result.error.message;
+        if (result.error) problem = `${result.error.message}\n修正前，這個便當不能儲存。`;
         else text = money(result.costs[at]);
       } catch (error) {
         if (!(error instanceof C.RuleError)) throw error;
@@ -781,18 +1089,54 @@
     }
 
     const snapshot = () => JSON.stringify([form, mix.raw()]);
+
+    function moreSettings() {
+      const box = h('div', { class: 'stack tight' });
+      const draw = () => {
+        const fits = (w, height) => C.canPlace(others, { x: original.x, y: original.y, w, h: height });
+        const stepper = (label, key, id) => {
+          const value = form[key];
+          const next = (step) => (key === 'w' ? [value + step, form.h] : [form.w, value + step]);
+          return h('div', { class: 'row between stepper' }, h('span', {}, label),
+            h('div', { class: 'row' },
+              button('－', () => { form[key] -= 1; draw(); update(); }, 'icon-button', { id: `${id}-less`, 'aria-label': `${label}減少`, disabled: !fits(...next(-1)) }),
+              h('b', { class: 'num', id, 'aria-live': 'polite' }, `${value} 格`),
+              button('＋', () => { form[key] += 1; draw(); update(); }, 'icon-button', { id: `${id}-more`, 'aria-label': `${label}增加`, disabled: !fits(...next(1)) })));
+        };
+        const parts = [stepper('寬', 'w', 'dish-width'), stepper('高', 'h', 'dish-height')];
+        if (positionSetting()) {
+          const pick = (label, key, count, id) => field(label, h('select', {
+            id, value: String(form.place[key]), onchange: (event) => { form.place[key] = Number(event.target.value); draw(); },
+          }, Array.from({ length: count }, (_, i) => h('option', { value: String(i) }, `第 ${i + 1} ${key === 'y' ? '列' : '欄'}`))));
+          const dish = { ...original, w: form.w, h: form.h };
+          const result = moveResult(dish);
+          const moved = result.ok ? result.moved.map((i) => result.dishes[i].name).join('、') : '';
+          parts.push(h('div', { class: 'row' }, pick('列', 'y', C.ROWS, 'dish-row'), pick('欄', 'x', C.COLS, 'dish-col')),
+            h('div', { class: 'row', id: 'move-preview' },
+              thumb({ dishes: result.ok ? result.dishes : [...others, dish] }, true),
+              h('p', { class: result.ok ? 'soft' : 'error', role: 'status' }, result.ok
+                ? (moved ? `按「完成」後，和${moved}交換位置。` : '按「完成」後放在這裡。')
+                : '空間不足：換位置後，會有菜超出盒子或重疊。')));
+        }
+        box.replaceChildren(...parts);
+      };
+      draw();
+      return fold('更多設定', '', box, { id: 'dish-more' });
+    }
+
     let before = '';
     openSheet(isNew ? '加一道菜' : '編輯菜色', (sheet) => {
       const savedDishes = () => state.bentos.find((one) => one.id === draft.id)?.dishes ?? [];
       mix = mixEditor(original, { onchange: update, date: () => draft.date, saved: () => savedDishes().flatMap((dish) => dish.items) });
-      nutrition = nutritionEditor(original, content, (dish) => C.dishNutrition(state, dish));
+      nutrition = nutritionEditor(original, content, (dish) => C.dishNutrition(state, dish), { kind: original.source === 'cooked' ? 'cooked' : 'items' });
+      sheet.body.classList.add('side');
       const free = C.freeByCook(state);
       const ownPortions = (id) => sumOf(savedDishes().filter((dish) => dish.cookId === id), 'portions');
       const cooks = state.cooks.filter((cook) => free.get(cook.id) > 0 || ownPortions(cook.id) > 0 || cook.id === original.cookId);
       const nameInput = textInput({ id: 'dish-name', maxlength: 20, placeholder: '例如：炒高麗菜', value: form.name, oninput: (event) => { form.name = event.target.value; } });
       const iconBox = h('div');
       const drawIcons = () => iconBox.replaceChildren(choices('圖案', Icons.keys.map((key) => [key, Icons.label(key)]), form.icon,
-        (key) => { form.icon = key; }, { kind: 'icons', draw: Icons.draw }));
+        (key) => { form.icon = key; }, { kind: 'icons', draw: Icons.draw, hideLabel: true }));
       drawIcons();
 
       const cookSelect = h('select', {
@@ -822,24 +1166,24 @@
         itemPart.hidden = form.source !== 'items';
         itemPart.style.display = itemPart.hidden ? 'none' : '';
         cookPart.style.display = form.source === 'cooked' ? '' : 'none';
-        nutrition.setNote(form.source === 'cooked' ? '預設按份數分配。填在下面的數值會取代分配結果。' : '填這一格的數值。五項都要填，或全部留空。');
       };
       sheet.body.append(
         field('菜名', nameInput),
-        choices('大小（只影響畫面，不影響克數和成本）', Object.entries(C.SIZES).map(([key, size]) => [key, size.label]), form.size,
-          (key) => { form.size = key; update(); }, { kind: 'sizes' }),
-        iconBox,
-        choices('內容', [['items', '選材料'], ['cooked', '做好的菜']], form.source, (key) => {
+        group('圖案', iconBox),
+        group('內容', choices('內容', [['items', '選材料'], ['cooked', '做好的菜']], form.source, (key) => {
           if (key === form.source) return;
           form.source = key;
+          nutrition.setKind(key === 'cooked' ? 'cooked' : 'items');
           nutrition.clear();
           drawSource();
           update();
-        }, { kind: 'even' }),
+        }, { kind: 'even', hideLabel: true })),
         itemPart,
         cookPart,
-        field('這道菜的 memo', h('textarea', { id: 'dish-memo', maxlength: 500, value: form.memo, oninput: (event) => { form.memo = event.target.value; } })),
         nutrition.element,
+        fold('memo', form.memo ? '已填寫' : '', h('textarea', { id: 'dish-memo', 'aria-label': '這道菜的 memo', maxlength: 500, value: form.memo, oninput: (event) => { form.memo = event.target.value; } }),
+          { id: 'dish-memo-fold' }),
+        moreSettings(),
       );
       drawSource();
       update();
@@ -847,6 +1191,7 @@
       sheet.footer.append(costLine, h('div', { class: 'buttons' },
         !isNew && button('移除', () => {
           draft.dishes.splice(index, 1);
+          selected = null;
           sheet.close();
           render();
         }, 'danger', { id: 'remove-dish' }),
@@ -854,10 +1199,13 @@
           try {
             const value = content();
             const dish = positioned({ ...value, nutrition: nutrition.read(value) });
-            if (isNew) draft.dishes.push(dish);
-            else draft.dishes[index] = dish;
+            const moved = moveResult(dish);
+            if (!moved.ok) throw new C.RuleError('空間不足：換位置後，會有菜超出盒子或重疊。請選別的位置。');
+            draft.dishes = moved.dishes;
+            selected = isNew ? null : moved.at; // 加完菜不選取，才能接著點空格加下一道。
             sheet.close();
             render();
+            if (isDirty()) toast(document.querySelector('#box .dish.blocked') ? '還沒儲存，而且現在不能儲存。請看紅框的菜。' : '還沒儲存。全部改好後，請按「儲存便當」。');
           } catch (error) {
             sheet.fail(error);
           }
@@ -870,22 +1218,41 @@
   const MEAL_ORDER = Object.fromEntries(C.MEALS.map((meal, i) => [meal, i]));
   const byDate = (a, b) => a.date.localeCompare(b.date) || MEAL_ORDER[a.meal] - MEAL_ORDER[b.meal] || a.id - b.id;
 
-  function bentoCard(bento, costs) {
-    const nutrition = C.bentoNutrition(state, bento);
-    return h('button', { type: 'button', class: 'card row bento-card', onclick: () => openBento(bento) },
-      thumb(bento),
-      h('div', { class: 'stack tight grow' },
-        h('b', {}, `${bento.date} ${bento.meal}`),
-        h('span', { class: 'soft' }, bento.dishes.map((dish) => dish.name).join('、')),
-        h('span', { class: 'row wrap' },
-          h('span', { class: 'num' }, money(costs.bento.get(bento.id))),
-          nutrition.complete ? h('span', { class: 'num' }, `${C.formatTenths(nutrition.values[0])} 大卡`) : h('span', { class: 'tag warn' }, '尚未算完'))));
+  // 切換顯示方式的小按鈕組（冰箱／條列、月曆／卡片、全部期間／單月）。
+  function look(label, options, value, onpick) {
+    return h('div', { class: 'look', role: 'group', 'aria-label': label }, options.map(([key, text, icon]) => h('button', {
+      type: 'button', 'data-look': key, 'aria-pressed': String(key === value), onclick: () => onpick(key),
+    }, icon && ico(icon), text)));
   }
 
-  const monthBar = (month, onpick) => h('div', { class: 'row between' },
-    button('‹', () => onpick(shiftMonth(month, -1)), 'icon-button', { 'aria-label': '上個月' }),
-    h('b', { class: 'num' }, monthLabel(month)),
-    button('›', () => onpick(shiftMonth(month, 1)), 'icon-button', { 'aria-label': '下個月' }));
+  function nutritionText(bento) {
+    const nutrition = C.bentoNutrition(state, bento);
+    return nutrition.complete ? h('span', { class: 'num' }, `${C.formatTenths(nutrition.values[0])} 大卡`) : h('span', { class: 'tag warn' }, '尚未算完');
+  }
+
+  // 卡片：兩欄的便當相簿（U12）。
+  function bentoCard(bento, costs) {
+    return h('button', { type: 'button', class: 'card bento-card', 'data-key': `${bento.date} ${bento.meal}`, onclick: () => openBento(bento) },
+      thumb(bento),
+      h('b', {}, dayLabel(bento.date)),
+      h('span', {}, bento.meal),
+      h('span', { class: 'row wrap' }, h('span', { class: 'num' }, money(costs.bento.get(bento.id))), nutritionText(bento)));
+  }
+
+  // 月曆下面列出那天的便當。
+  function dayBento(bento, costs) {
+    return h('button', { type: 'button', class: 'day-bento bento-card', 'data-key': `${bento.date} ${bento.meal}`, onclick: () => openBento(bento) },
+      thumb(bento),
+      h('div', { class: 'stack tight grow' },
+        h('b', {}, bento.meal),
+        h('span', {}, bento.dishes.map((dish) => dish.name).join('、')),
+        h('span', { class: 'row wrap' }, h('span', { class: 'num' }, money(costs.bento.get(bento.id))), nutritionText(bento))));
+  }
+
+  const monthBar = (month, onpick) => h('div', { class: 'row between month-bar' },
+    button(ico('left'), () => onpick(shiftMonth(month, -1)), 'icon-button plain-icon', { 'aria-label': '上個月' }),
+    h('b', { class: 'num' }, `${Number(month.slice(0, 4))}年${Number(month.slice(5))}月`),
+    button(ico('right'), () => onpick(shiftMonth(month, 1)), 'icon-button plain-icon', { 'aria-label': '下個月' }));
 
   function drawCalendar(costs) {
     view.month ||= today().slice(0, 7);
@@ -893,18 +1260,19 @@
     const [y, m] = view.month.split('-').map(Number);
     const byDay = new Map();
     for (const bento of [...state.bentos].sort(byDate)) byDay.set(bento.date, [...(byDay.get(bento.date) ?? []), bento]);
-    const cells = ['日', '一', '二', '三', '四', '五', '六'].map((day) => h('span', { class: 'week' }, day));
+    const cells = ['日', '一', '二', '三', '四', '五', '六'].map((day) => h('span', { class: 'week', 'aria-hidden': 'true' }, day));
     for (let i = 0; i < new Date(y, m - 1, 1).getDay(); i += 1) cells.push(h('span'));
     for (let d = 1; d <= new Date(y, m, 0).getDate(); d += 1) {
       const date = `${view.month}-${pad(d)}`;
       const list = byDay.get(date) ?? [];
       cells.push(h('button', {
-        type: 'button', 'data-date': date, 'aria-pressed': String(date === view.day), 'aria-label': `${m} 月 ${d} 日，${list.length} 個便當`,
+        type: 'button', class: date === today() ? 'today' : '', 'data-date': date, 'aria-pressed': String(date === view.day),
+        'aria-label': `${m} 月 ${d} 日${date === today() ? '，今天' : ''}，${list.length} 個便當`,
         onclick: () => {
           view.day = date;
           render();
         },
-      }, h('span', { class: date === today() ? 'today' : '' }, String(d)), list.length > 0 && thumb(list[0], true), list.length > 1 && h('small', {}, `共 ${list.length} 個`)));
+      }, h('span', {}, String(d)), list.length > 0 && thumb(list[0], true), list.length > 1 && h('small', {}, `${list.length}個`)));
     }
     const chosen = byDay.get(view.day) ?? [];
     return [
@@ -914,9 +1282,9 @@
         render();
       }),
       h('div', { class: 'calendar' }, cells),
-      h('h2', {}, view.day),
-      chosen.length ? chosen.map((bento) => bentoCard(bento, costs)) : empty('這一天還沒有便當。'),
-      button('＋ 新增這一天的便當', async () => {
+      h('h2', {}, dayLabel(view.day), view.day === today() && h('span', { class: 'today-tag' }, '今天')),
+      chosen.length ? chosen.map((bento) => dayBento(bento, costs)) : empty('這一天還沒有便當。'),
+      button([ico('plus'), h('span', {}, '新增這一天的便當')], async () => {
         if (!await canLeaveDraft()) return;
         newDraft(view.day);
         show('box');
@@ -928,13 +1296,14 @@
     const { costs } = C.summarize(state);
     const all = [...state.bentos].sort((a, b) => byDate(b, a));
     return h('div', { class: 'stack' },
-      h('h1', {}, '便當總覽'),
-      choices('顯示方式', [['calendar', '月曆'], ['cards', '卡片']], view.list, (key) => {
-        view.list = key;
-        render();
-      }, { kind: 'even', hideLabel: true }),
+      h('div', { class: 'page-top' },
+        h('h1', {}, '總覽'),
+        h('div', { class: 'push' }, look('顯示方式', [['calendar', '月曆', 'calendar'], ['cards', '卡片', 'grid']], view.list, (key) => {
+          view.list = key;
+          render();
+        }))),
       view.list === 'calendar' ? drawCalendar(costs) : [
-        all.length ? all.slice(0, view.cards).map((bento) => bentoCard(bento, costs)) : empty('還沒有便當。到「便當」做第一個吧！'),
+        all.length ? h('div', { class: 'cards' }, all.slice(0, view.cards).map((bento) => bentoCard(bento, costs))) : empty('還沒有便當。到「便當」做第一個吧！'),
         all.length > view.cards && button(`看更多（還有 ${all.length - view.cards} 個）`, () => {
           view.cards += CARD_PAGE;
           render();
@@ -1172,7 +1541,10 @@
         else toast('這個材料已經不在了。');
       };
       sheet.body.append(
-        h('div', { class: 'row between' }, h('b', { class: 'num' }, `庫存 ${amount(material, C.stockOf(state, material.id))}`),
+        h('div', { class: 'row between wrap' }, h('b', { class: 'num', id: 'material-left' }, `剩 ${C.formatTenths(C.stockOf(state, material.id))}／${amount(material,
+          sumOf(batches.filter((batch) => free.get(batch.id) > 0), 'qty'))}`),
+          h('span', { class: 'num', id: 'material-value' }, `價值 ${money(batches.reduce((all, batch) => all + costs.batchLeft.get(batch.id), 0n))}`)),
+        h('div', { class: 'row between' },
           h('span', { class: 'soft' }, `可以吃的比例 ${material.ediblePct}%${material.gramsPerUnit ? `・每 1${material.unit} 約 ${C.formatTenths(material.gramsPerUnit)}g` : ''}`)),
         h('div', { class: 'buttons' },
           button('再買一批', next(() => purchaseSheet({ materialId: material.id }))),
@@ -1207,6 +1579,7 @@
       date: form.date,
       memo: form.memo,
       portions: C.parseTenths(form.portions, '份數'),
+      nutritionMode: nutrition?.mode() ?? defaultMode('cook'),
       ...mix.read(),
     });
     function update() {
@@ -1230,8 +1603,8 @@
       mix = mixEditor(original, {
         onchange: update, date: () => form.date, locked: used, saved: () => (isNew ? [] : state.cooks.find((one) => one.id === cook.id)?.items ?? []),
       });
-      nutrition = nutritionEditor(original, content, (value) => C.ownNutrition(state, value));
-      nutrition.setNote('填整批的數值，裝便當時會按份數分配。五項都要填，或全部留空。');
+      nutrition = nutritionEditor(original, content, (value) => C.ownNutrition(state, value), { kind: 'cook' });
+      sheet.body.classList.add('side');
       const set = (key, after) => (event) => {
         form[key] = event.target.value;
         after?.();
@@ -1252,10 +1625,10 @@
         h('div', { class: 'two' },
           field('烹煮日', h('input', { type: 'date', id: 'cook-date', max: today(), value: form.date, onchange: set('date', update) })),
           field('可以分成幾份', priceInput({ id: 'cook-portions', value: form.portions, disabled: used, oninput: set('portions', update) }))),
-        choices('圖案', Icons.keys.map((key) => [key, Icons.label(key)]), form.icon, (key) => { form.icon = key; }, { kind: 'icons', draw: Icons.draw }),
+        group('圖案', choices('圖案', Icons.keys.map((key) => [key, Icons.label(key)]), form.icon, (key) => { form.icon = key; }, { kind: 'icons', draw: Icons.draw, hideLabel: true })),
         mix.materials, mix.method, mix.seasonings,
-        field('memo', h('textarea', { id: 'cook-memo', maxlength: 500, value: form.memo, oninput: set('memo') })),
-        nutrition.element);
+        nutrition.element,
+        fold('memo', form.memo ? '已填寫' : '', h('textarea', { id: 'cook-memo', 'aria-label': 'memo', maxlength: 500, value: form.memo, oninput: set('memo') })));
       update();
       before = snapshot();
       sheet.footer.append(costLine, h('div', { class: 'buttons' },
@@ -1284,71 +1657,173 @@
     }
     return [
       ...[...amounts].map(([id, qty]) => `${materialOf(id).name} ${amount(materialOf(id), qty)}`),
-      ...out.cooked.map((one) => `${state.cooks.find((cook) => cook.id === one.cookId).name} ${C.formatTenths(one.portions)} 份`),
+      ...out.cooked.map((one) => `${state.cooks.find((cook) => cook.id === one.cookId).name} ${C.formatTenths(one.portions)}份`),
     ].join('、');
   }
+
+  // 材料的容器圖案。材料還沒有自己的圖案，先用同一種保鮮盒，上面寫材料名稱的第一個字（圖案最後再處理）。
+  function materialPack(material) {
+    const pack = h('span', { class: 'pack', 'aria-hidden': 'true' });
+    pack.innerHTML = '<svg viewBox="0 0 64 64" focusable="false"><path d="M9 22h46l-4 32H13z" fill="#e1ecf2" stroke="#527b9a" stroke-width="2" stroke-linejoin="round"/>'
+      + '<path d="M6 16h52v7H6z" fill="#adc5d4" stroke="#527b9a" stroke-width="2" stroke-linejoin="round"/></svg>';
+    pack.append(h('span', { class: 'pack-name' }, [...material.name][0] ?? ''));
+    return pack;
+  }
+
+  // 其他用途的三種類型：顏色、圖示和文字（U9）。
+  const OUT_LOOK = {
+    other: ['t-other', '<path d="M6 13h20v7a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5zM4 13h24M12 9V6M16 9V5M20 9V6"/>'],
+    waste: ['t-waste', '<path d="M7 9h18M13 9V6h6v3M9 9l1.5 16h11L23 9M14 13v8M18 13v8"/>'],
+    adjust: ['t-adjust', '<path d="M9 5h14v22H9zM13 11l2 2 4-4M13 19l2 2 4-4"/>'],
+  };
+
+  // 從「其他用途」記錄：先選材料或做好的菜（S8）。
+  function pickOutSheet() {
+    const freeCook = C.freeByCook(state);
+    const materials = state.materials.filter((one) => C.stockOf(state, one.id) > 0);
+    const cooks = state.cooks.filter((cook) => freeCook.get(cook.id) > 0);
+    openSheet('記錄用途', (sheet) => {
+      const pick = (action) => () => {
+        sheet.close();
+        action();
+      };
+      sheet.body.append(
+        materials.length + cooks.length === 0 && empty('目前沒有庫存，也沒有做好的菜。'),
+        materials.length > 0 && group('材料', h('div', { class: 'pick-list' }, materials.map((material) => button(
+          [h('b', {}, material.name), h('span', { class: 'num' }, amount(material, C.stockOf(state, material.id)))],
+          pick(() => outSheet({ material })), 'soft-button', { 'data-pick': material.name })))),
+        cooks.length > 0 && group('做好的菜', h('div', { class: 'pick-list' }, cooks.map((cook) => button(
+          [h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}份`)],
+          pick(() => outSheet({ cook })), 'soft-button', { 'data-pick': cook.name })))));
+      sheet.footer.append(h('div', { class: 'buttons' }, button('關閉', () => sheet.close())));
+    }, { small: true });
+  }
+
+  // 庫存的冰箱／條列（U7）：記住上次的選擇，存在這支手機，不放進備份。
+  const stockLook = () => (pref('stock-look') === 'rows' ? 'rows' : 'fridge');
 
   function drawStock() {
     const { costs } = C.summarize(state);
     const free = C.freeByBatch(state);
     const freeCook = C.freeByCook(state);
     const newest = (a, b) => b.date.localeCompare(a.date) || b.id - a.id;
-
-    const materialCard = (material) => {
-      const value = state.batches.filter((batch) => batch.materialId === material.id)
-        .reduce((all, batch) => ({ qty: all.qty + free.get(batch.id), cost: all.cost + costs.batchLeft.get(batch.id) }), { qty: 0, cost: 0n });
-      return { qty: value.qty, card: h('button', { type: 'button', class: 'card row between material', 'data-name': material.name, onclick: () => materialSheet(material) },
-        h('b', {}, material.name),
-        h('span', { class: 'num' }, `${amount(material, value.qty)}・${money(value.cost)}`)) };
-    };
-    const cookCard = (cook) => h('button', { type: 'button', class: 'card row cook', 'data-name': cook.name, onclick: () => cookSheet(cook) },
-      h('span', { style: { width: '44px', flex: 'none' } }, Icons.draw(cook.icon)),
-      h('div', { class: 'grow' }, h('b', {}, cook.name), h('p', { class: 'soft' }, `${cook.date} 煮`)),
-      h('span', { class: 'num' }, `剩 ${C.formatTenths(freeCook.get(cook.id))}/${C.formatTenths(cook.portions)} 份・${money(costs.cookLeft.get(cook.id))}`));
-    const used = (label, cards) => cards.length > 0 && h('details', {}, h('summary', {}, `${label}（${cards.length}）`), h('div', { class: 'stack' }, cards));
+    // S13：剩餘量／總量。總量只加總還有剩的批次。
+    const leftOf = (material) => C.stockOf(state, material.id);
+    const totalOf = (material) => sumOf(state.batches.filter((batch) => batch.materialId === material.id && free.get(batch.id) > 0), 'qty');
+    const ratio = (left, total) => `${total ? Math.round((left / total) * 1000) / 10 : 0}%`;
+    const stockText = (material) => `${C.formatTenths(leftOf(material))}／${amount(material, totalOf(material))}`;
+    const usedUp = (items) => items.length > 0 && h('div', { class: 'used-up' }, h('b', {}, '已經用完'),
+      h('div', { class: 'row wrap' }, items));
 
     const sections = {
       materials: () => {
-        const cards = state.materials.map(materialCard);
+        const list = state.materials.filter((one) => leftOf(one) > 0);
+        const gone = state.materials.filter((one) => leftOf(one) === 0);
+        const open = (material) => () => materialSheet(material);
+        const shown = stockLook() === 'fridge'
+          ? h('div', { class: 'fridge' }, Array.from({ length: Math.ceil(list.length / 2) }, (_, row) => h('div', { class: 'shelf' },
+            list.slice(row * 2, row * 2 + 2).map((material) => h('button', {
+              type: 'button', class: 'jar material', 'data-name': material.name, onclick: open(material),
+            }, materialPack(material), h('span', { class: 'label' }, h('b', {}, material.name), h('span', { class: 'num' }, stockText(material)),
+              h('span', { class: 'left', style: { '--p': ratio(leftOf(material), totalOf(material)) }, 'aria-hidden': 'true' })))))))
+          : h('div', { class: 'sheet-list' }, list.map((material) => h('button', {
+            type: 'button', class: 'material row-item', 'data-name': material.name, onclick: open(material),
+          }, materialPack(material), h('span', { class: 'info' },
+            h('span', { class: 'line' }, h('b', {}, material.name), h('span', { class: 'num' }, stockText(material))),
+            h('span', { class: 'ten', style: { '--p': ratio(leftOf(material), totalOf(material)) }, 'aria-hidden': 'true' })))));
         return [
-          button('＋ 登記購買', () => purchaseSheet(), 'main', { id: 'add-buy' }),
-          cards.length ? cards.filter((one) => one.qty > 0).map((one) => one.card) : empty('還沒有材料。買菜後先在這裡登記。'),
-          used('已經用完', cards.filter((one) => one.qty === 0).map((one) => one.card)),
+          state.materials.length ? (list.length > 0 && shown) : empty('還沒有材料。買菜後先在這裡登記。'),
+          usedUp(gone.map((material) => h('button', { type: 'button', class: 'plain material gone', 'data-name': material.name, onclick: open(material) },
+            h('span', {}, material.name), h('span', { class: 'num' }, amount(material, 0))))),
         ];
       },
+      // 做好的菜：固定用條列，一格是一份（U8）。
       cooks: () => {
         const list = [...state.cooks].sort(newest);
+        const live = list.filter((cook) => freeCook.get(cook.id) > 0);
+        const card = (cook) => {
+          const left = freeCook.get(cook.id) / 10;
+          return h('button', { type: 'button', class: 'material row-item cook', 'data-name': cook.name, onclick: () => cookSheet(cook) },
+            h('span', { class: 'pack' }, Icons.draw(cook.icon)),
+            h('span', { class: 'info' },
+              h('span', { class: 'line' }, h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}／${C.formatTenths(cook.portions)}份`)),
+              h('span', { class: 'portions', 'aria-hidden': 'true' }, Array.from({ length: Math.ceil(cook.portions / 10) }, (_, i) => h('i', { style: { '--p': `${Math.max(0, Math.min(1, left - i)) * 100}%` } }))),
+              h('span', { class: 'line soft' }, h('span', {}, `${dayLabel(cook.date).replace(/（.）$/, '')}煮`), h('span', { class: 'num' }, `剩餘價值 ${money(costs.cookLeft.get(cook.id))}`))));
+        };
         return [
-          button('＋ 煮好一批菜', () => cookSheet(null), 'main', { id: 'add-cook' }),
-          h('p', { class: 'soft' }, '一次煮好、分裝成好幾份時才需要。平常做一個便當，直接在便當裡選材料就好。'),
-          list.length ? list.filter((cook) => freeCook.get(cook.id) > 0).map(cookCard) : empty('還沒有做好的菜。'),
-          used('已經用完', list.filter((cook) => freeCook.get(cook.id) === 0).map(cookCard)),
+          live.length ? h('div', { class: 'sheet-list' }, live.map(card)) : empty('還沒有做好的菜。'),
+          usedUp(list.filter((cook) => freeCook.get(cook.id) === 0).map((cook) => h('button', {
+            type: 'button', class: 'plain cook gone', 'data-name': cook.name, onclick: () => cookSheet(cook),
+          }, h('span', {}, cook.name), h('span', { class: 'num' }, `${dayLabel(cook.date).replace(/（.）$/, '')}煮`)))),
         ];
       },
+      // 其他用途：固定用條列，不顯示切換按鈕（U9）。
       outs: () => [
-        h('p', { class: 'soft' }, '這裡是其他料理、丟掉和盤點減少的紀錄。撤回後，數量會退回庫存。'),
-        state.outs.length ? [...state.outs].sort(newest).map((out) => h('div', { class: 'card row between out' },
-          h('div', { class: 'grow' },
-            h('div', { class: 'row wrap' }, h('span', { class: 'tag' }, C.OUT_TYPES[out.type]), h('span', { class: 'soft' }, out.date), h('b', { class: 'num' }, money(costs.out.get(out.id)))),
-            h('p', {}, outLabel(out)), out.note && h('p', { class: 'soft' }, out.note)),
-          button('撤回', async () => {
-            const from = state;
-            if (await ask('撤回這筆紀錄？', `${outLabel(out)} 會退回去。`, [['yes', '確定撤回', 'main'], ['', '不撤回']]) === 'yes') {
-              await commit('undoOut', { id: out.id, rev: out.rev }, { from, done: '已撤回，數量也退回去了。' });
-            }
-          }))) : empty('還沒有紀錄。'),
+        state.outs.length ? h('div', { class: 'sheet-list' }, [...state.outs].sort(newest).map((out) => {
+          const [kind, art] = OUT_LOOK[out.type];
+          const badge = h('span', { class: `badge ${kind}`, 'aria-hidden': 'true' });
+          badge.innerHTML = `<svg viewBox="0 0 32 32" focusable="false">${art}</svg>`; // 固定的圖案，沒有使用者輸入。
+          return h('div', { class: 'out' },
+            badge,
+            h('div', { class: 'info' },
+              h('span', { class: 'line' }, h('b', {}, outLabel(out)), h('span', { class: 'num' }, money(costs.out.get(out.id)))),
+              h('span', { class: 'line' }, h('span', { class: `kind ${kind}` }, C.OUT_TYPES[out.type]), h('span', {}, dayLabel(out.date))),
+              out.note && h('span', { class: 'soft' }, out.note)),
+            button('撤回', async () => {
+              const from = state;
+              if (await ask('撤回這筆紀錄？', `${outLabel(out)} 會退回去。`, [['yes', '確定撤回', 'main'], ['', '不撤回']]) === 'yes') {
+                await commit('undoOut', { id: out.id, rev: out.rev }, { from, done: '已撤回，數量也退回去了。' });
+              }
+            }));
+        })) : empty('還沒有紀錄。'),
       ],
     };
+    const actions = {
+      materials: button([ico('plus'), h('span', {}, '登記購買')], () => purchaseSheet(), 'main', { id: 'add-buy' }),
+      cooks: button([ico('plus'), h('span', {}, '煮好一批菜')], () => cookSheet(null), 'main', { id: 'add-cook' }),
+      outs: button([ico('plus'), h('span', {}, '記錄用途')], pickOutSheet, 'main', { id: 'add-out' }),
+    };
     return h('div', { class: 'stack' },
-      h('h1', {}, '庫存'),
-      choices('庫存種類', [['materials', '材料'], ['cooks', '做好的菜'], ['outs', '其他用途']], view.stock, (key) => {
-        view.stock = key;
-        render();
-      }, { kind: 'even', hideLabel: true }),
+      h('div', { class: 'page-top' },
+        h('h1', {}, '庫存'),
+        view.stock === 'materials' && look('庫存的顯示方式', [['fridge', '冰箱', 'fridge'], ['rows', '條列', 'list']], stockLook(), (key) => {
+          pref('stock-look', key);
+          render();
+        }),
+        h('div', { class: 'push' }, actions[view.stock])),
+      h('div', { class: 'tabs', role: 'group', 'aria-label': '庫存種類' }, [['materials', '材料'], ['cooks', '做好的菜'], ['outs', '其他用途']].map(([key, text]) => h('button', {
+        type: 'button', 'aria-pressed': String(view.stock === key), onclick: () => {
+          view.stock = key;
+          render();
+        },
+      }, text))),
       sections[view.stock]());
   }
 
   // ---------- 記帳 ----------
+
+  // 錢用到哪裡（U11）：比例條和每一項的金額、比例，合計等於實際花費。
+  const WHERE = [
+    ['bento', '便當', '#3d78b8'], ['other', '其他料理', '#4f8a3c'], ['waste', '丟掉', '#d0a01e'], ['adjust', '盤點差額', '#8a5fb0'],
+    ['nonStock', '調味料和耗材', '#1f9a8a'],
+  ];
+  function wherePart(total) {
+    const unused = total.stock + total.cooked;
+    const parts = [...WHERE.map(([key, label, color]) => ({ key, label, color, value: total[key] })), { key: 'unused', label: '未使用', value: unused }];
+    const share = (value) => (total.actual > 0n ? Number((value * 10000n) / total.actual) / 100 : 0);
+    const percent = (value) => `${share(value).toFixed(1)}%`;
+    const bar = h('div', { class: 'where-bar', role: 'img', 'aria-label': parts.map((one) => `${one.label} ${percent(one.value)}`).join('，') },
+      parts.filter((one) => one.value > 0n).map((one) => h('i', { class: one.key === 'unused' ? 'unused' : '', style: { flex: `${share(one.value)} 1 0`, ...(one.color ? { background: one.color } : {}) } })));
+    const row = (one, kind = '') => h('tr', { class: kind },
+      h('th', { scope: 'row' }, kind === 'sub' ? '' : h('span', { class: `chip${one.key === 'unused' ? ' unused' : ''}`, style: one.color ? { background: one.color } : {} }), one.label),
+      h('td', { 'data-key': one.key }, money(one.value)), h('td', { class: 'share' }, percent(one.value)));
+    return fold('錢用到哪裡', '', [bar, h('table', { class: 'where-list', id: 'money-check' }, h('tbody', {},
+      parts.map((one) => row(one)),
+      row({ key: 'stock', label: '庫存', value: total.stock }, 'sub'),
+      row({ key: 'cooked', label: '做好的菜', value: total.cooked }, 'sub'),
+      h('tr', { class: 'total' }, h('th', { scope: 'row' }, '合計＝實際花費'),
+        h('td', { 'data-key': 'actual' }, money(total.bento + total.other + total.waste + total.adjust + total.nonStock + unused)), h('td'))))], { id: 'money-where' });
+  }
 
   function drawMoney() {
     const month = view.moneyMonth;
@@ -1360,44 +1835,46 @@
         const material = materialOf(batch.materialId);
         return { id: batch.id, date: batch.date, name: material.name, note: amount(material, batch.qty), cost: `${batch.price} 元`, open: () => editPurchaseSheet(batch) };
       }),
-      ...state.expenses.map((one) => ({ id: one.id, date: one.date, name: one.name, note: '不放進庫存', cost: `${one.price} 元`, open: () => expenseSheet(one) })),
+      ...state.expenses.map((one) => ({ id: one.id, date: one.date, name: one.name, tag: '不放進庫存', cost: `${one.price} 元`, open: () => expenseSheet(one) })),
     ] : state.bentos.map((bento) => ({
-      id: bento.id, date: bento.date, name: `${bento.meal}便當`, note: bento.dishes.map((dish) => dish.name).join('、'),
-      cost: money(total.costs.bento.get(bento.id)), open: () => openBento(bento),
+      id: bento.id, date: bento.date, name: bento.meal, note: bento.dishes.map((dish) => dish.name).join('、'),
+      cost: money(total.costs.bento.get(bento.id)), open: () => openBento(bento), bento,
     }));
     const list = entries.filter(inMonth).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-    const row = (label, value, kind = '') => h('tr', { class: kind }, h('th', { scope: 'row' }, label), h('td', {}, money(value)));
+    const days = [];
+    for (const one of list) {
+      if (days.at(-1)?.date !== one.date) days.push({ date: one.date, list: [] });
+      days.at(-1).list.push(one);
+    }
+    const sum = isActual ? total.actual : total.bento;
 
     return h('div', { class: 'stack' },
-      h('h1', {}, '記帳'),
-      choices('花費種類', [['actual', '實際花費'], ['bento', '便當花費']], view.money, (key) => {
-        view.money = key;
-        render();
-      }, { kind: 'even', hideLabel: true }),
-      choices('期間', [['', '全部期間'], ['month', '單月']], month ? 'month' : '', (key) => {
-        view.moneyMonth = key ? today().slice(0, 7) : '';
-        render();
-      }, { kind: 'even', hideLabel: true }),
+      h('div', { class: 'page-top' },
+        h('h1', {}, '記帳'),
+        h('div', { class: 'push' }, look('期間', [['', '全部期間'], ['month', '單月']], month ? 'month' : '', (key) => {
+          view.moneyMonth = key ? today().slice(0, 7) : '';
+          render();
+        }))),
+      h('div', { class: 'tabs', role: 'group', 'aria-label': '花費種類' }, [['actual', '實際花費'], ['bento', '便當花費']].map(([key, text]) => h('button', {
+        type: 'button', 'aria-pressed': String(view.money === key), onclick: () => {
+          view.money = key;
+          render();
+        },
+      }, text))),
       month && monthBar(month, (next) => {
         view.moneyMonth = next;
         render();
       }),
-      h('section', { class: 'card' },
-        h('p', { class: 'soft' }, isActual ? '依購買日計算，包含調味料和耗材' : '依吃的日期計算，包含預排的便當'),
-        h('p', { class: 'amount num', id: 'money-total' }, money(isActual ? total.actual : total.bento))),
-      h('section', { class: 'card', id: 'money-check' },
-        h('h2', {}, month ? '這個月的其他金額' : '金額核對'),
-        month ? [
-          h('table', {}, h('tbody', {}, row('其他料理', total.other), row('丟掉', total.waste), row('盤點差額', total.adjust))),
-          h('p', { class: 'soft' }, '買菜和使用可能在不同月份，所以單月金額不一定能互相核對。請切換到「全部期間」核對。'),
-        ] : h('table', {}, h('tbody', {},
-          row('便當', total.bento), row('其他料理', total.other), row('丟掉', total.waste), row('盤點差額', total.adjust),
-          row('庫存剩餘價值', total.stock), row('做好的菜剩餘價值', total.cooked), row('調味料和耗材', total.nonStock),
-          row('合計＝實際花費', total.bento + total.other + total.waste + total.adjust + total.stock + total.cooked + total.nonStock, 'total')))),
-      h('h2', {}, isActual ? '購買紀錄' : '便當紀錄'),
-      list.length ? h('div', { class: 'stack tight' }, list.map((one) => h('button', { type: 'button', class: 'card line row between entry', onclick: one.open },
-        h('div', { class: 'grow' }, h('b', {}, one.name), h('p', { class: 'soft' }, `${one.date}・${one.note}`)),
-        h('span', { class: 'num' }, one.cost)))) : empty('這段期間沒有紀錄。'));
+      h('div', { class: 'row between money-head' },
+        h('p', { class: 'amount num' }, h('span', { id: 'money-total' }, money(sum).replace(' 元', '')), h('small', {}, '元')),
+        h('span', { class: 'soft' }, isActual ? '包含調味料和耗材' : '包含預排的便當')),
+      h('section', { class: 'ledger' },
+        h('h2', {}, isActual ? '購買紀錄' : '便當紀錄'),
+        days.length ? days.map((day) => [h('h3', {}, dayLabel(day.date)), day.list.map((one) => h('button', { type: 'button', class: 'entry plain-entry', onclick: one.open },
+          one.bento && thumb(one.bento, true),
+          h('b', {}, one.name), one.note && h('span', {}, one.note), one.tag && h('span', { class: 'tag' }, one.tag),
+          h('span', { class: 'num' }, one.cost)))]) : empty('這段期間沒有紀錄。'),
+        isActual && !month && wherePart(total)));
   }
 
   // ---------- 設定、備份和還原 ----------
@@ -1490,6 +1967,10 @@
     };
     return h('div', { class: 'stack' },
       h('h1', {}, '設定'),
+      h('section', { class: 'card stack tight' },
+        h('h2', {}, '便當盒'),
+        h('label', { class: 'row between switch' }, h('span', {}, '位置設定', h('br'), h('small', { class: 'soft' }, '不用拖曳，也能在「更多設定」移動菜')),
+          h('input', { type: 'checkbox', role: 'switch', id: 'position-setting', checked: positionSetting(), onchange: (event) => { pref('position', event.target.checked ? 'on' : 'off'); } }))),
       h('section', { class: 'card stack' },
         h('h2', {}, '備份'),
         h('p', {}, exportedAt === null ? '還沒有匯出過備份。' : `上次備份：${new Date(exportedAt).toLocaleString('zh-TW')}${
@@ -1529,10 +2010,14 @@
   // ---------- 顯示畫面 ----------
 
   function drawTabs() {
-    $('tabs').replaceChildren(...TABS.map(([key, mark, label]) => h('button', {
-      type: 'button', 'data-tab': key, 'aria-current': key === tab ? 'page' : null, onclick: () => show(key),
-    }, h('b', { 'aria-hidden': 'true' }, mark), label,
-    key === 'box' && isDirty() && h('span', { class: 'dot', role: 'img', 'aria-label': '有還沒儲存的便當' }))));
+    $('tabs').replaceChildren(...TABS.map(([key, label, art]) => {
+      const mark = h('span', { class: 'mark', 'aria-hidden': 'true' });
+      mark.innerHTML = `<svg viewBox="0 0 32 32" focusable="false">${art}</svg>`; // 固定的圖案，沒有使用者輸入。
+      return h('button', {
+        type: 'button', class: key === 'box' ? 'hero' : '', 'data-tab': key, 'aria-current': key === tab ? 'page' : null, onclick: () => show(key),
+      }, mark, h('span', { class: 'name' }, label),
+      key === 'box' && isDirty() && h('span', { class: 'dot', role: 'img', 'aria-label': '有還沒儲存的便當' }));
+    }));
   }
 
   function drawNotices() {
