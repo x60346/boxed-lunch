@@ -444,3 +444,27 @@ button.ai-start { flex-basis: 100%; background: var(--paper); color: var(--kon);
 .dish.dragging { opacity: .82; }
 /* 第二輪審查：被換走的菜如果不能儲存，虛線畫在紅框裡面，紅框才完整。 */
 .dish.shifting.blocked::after { inset: calc(var(--gap) + var(--b) + 2px); }
+/* 業主試用回饋（2026-12-02） */
+/* 1、2：花費和營養各佔一行；標題說明現在看的是整個便當還是這一格。 */
+.sums .sum-title { flex-basis: 100%; display: flex; align-items: baseline; gap: 8px; margin: 0 0 2px; font-family: inherit; font-size: var(--m); font-weight: 700; }
+.sums > .sum-line { flex: 1 1 100%; }
+.sums.chosen { box-shadow: inset 3px 0 0 var(--kon); padding-left: 12px; }
+.sums table { flex-basis: 100%; }
+/* 4：合計那一列的標題也當成表格的一格，線才會對齊。 */
+.where-list tr.total th { display: table-cell; }
+/* 8：記帳的日期改成帶狀標題，和下面的項目分開。 */
+.ledger h3.day-head { margin: 14px -16px 0; padding: 5px 16px; background: var(--mizu); color: var(--mid); font-size: var(--s); font-weight: 700; }
+.ledger .entry + .entry { border-top: 1px solid var(--pale); }
+/* 9：選到的頁籤不用粗底線，改成圖示後面的淡色圓角底。 */
+#tabs .name { border-bottom: 0; padding: 2px 6px 0; }
+#tabs button:not(.hero) .mark { width: 56px; height: 32px; border-radius: 16px; }
+#tabs button:not(.hero) .mark svg { width: 26px; height: 26px; }
+#tabs button[aria-current="page"]:not(.hero) .mark { background: var(--mizu); }
+#tabs button:not([aria-current="page"]) { color: var(--mid); }
+/* 4：每一列的標題都當成表格的一格，線才不會在百分比那一欄錯開。 */
+.where-list th { display: table-cell; vertical-align: middle; }
+.where-list th .chip { display: inline-block; margin-right: 10px; vertical-align: -3px; }
+/* 5：三個選項的確認畫面，按鈕上下排，文字才不會擠成兩行。 */
+dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align-items: stretch; }
+/* 試用回饋 3：有「分享到 ChatGPT」時，複製改成第二選擇。 */
+a.button.soft { background: var(--mizu); color: var(--kon); font-size: var(--m); }

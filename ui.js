@@ -53,6 +53,7 @@
     down: '<path d="M6 9l6 6 6-6"/>',
     ai: '<path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9zM18.5 16v4M16.5 18h4"/>',
     alert: '<path d="M12 4l9 16H3zM12 10v4.5M12 17v.5"/>',
+    share: '<path d="M12 15V3.5M7.5 8L12 3.5 16.5 8M5 12.5v7h14v-7"/>',
     copy: '<path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4"/>',
   };
   function ico(name) {
@@ -324,8 +325,10 @@
 
   async function canLeaveDraft() {
     if (!isDirty()) return true;
-    return await ask('放棄還沒儲存的便當？', '目前的便當還沒儲存。放棄後不會扣庫存，但剛才修改的內容會消失。',
-      [['leave', '放棄修改', 'danger'], ['stay', '回去編輯', 'main']]) === 'leave';
+    const answer = await ask('放棄還沒儲存的便當？', '目前的便當還沒儲存。放棄後不會扣庫存，但剛才修改的內容會消失。',
+      [['leave', '放棄修改', 'danger'], ['stay', '回去編輯', 'main']]);
+    if (answer === 'stay' && tab !== 'box') show('box'); // 業主試用回饋 6
+    return answer === 'leave';
   }
 
   async function openBento({ id }) {
@@ -660,7 +663,7 @@
       },
     }, Icons.draw(dish.icon), h('div', { class: 'words' }, h('span', {}, dish.name),
       problem && h('span', { class: 'alert' }, `！${problem}`)),
-    nutritionMark(status),
+    (status === 'none' || status === 'stale') && nutritionMark(status),
     h('span', { class: 'size-tag', 'aria-hidden': 'true' }));
     if (isSelected) {
       for (const [corner, name] of CORNERS) {
@@ -698,6 +701,50 @@
     }, 'ai-start', { id: 'ai-start' });
   }
 
+  // 換日期。便當裡已經有菜時，先問要把便當移過去，還是在新日期開新便當（業主試用回饋 5）。
+  async function changeDate(date) {
+    if (!date || date === draft.date) return;
+    if (draft.dishes.length) {
+      const answer = await ask(`換到${dayLabel(date)}？`, '這個便當裡已經有菜。', [
+        ['move', '把這個便當移過去', 'soft-button'], ['new', '在這一天開新便當', 'soft-button'], ['', '取消', 'plain']]);
+      if (answer === 'new') {
+        if (await canLeaveDraft()) newDraft(date);
+        render();
+        return;
+      }
+      if (answer !== 'move') {
+        render(); // 取消：日期換回原本的。
+        return;
+      }
+    }
+    draft.date = date;
+    render(); // 日期會影響可以使用的庫存，所以要重新試算。
+  }
+
+  // 便當下面的花費和營養。選取一道菜時只顯示這一格，取消選取後顯示整個便當（業主試用回饋 1、2）。
+  function summary(chosen, result, nutrition) {
+    const line = (label, value) => h('div', { class: 'sum-line' }, h('span', {}, label), value);
+    if (chosen) {
+      const own = C.dishNutrition(state, chosen);
+      const [statusText, kind] = NUTRITION_LABELS[own.status];
+      const cost = result.costs[selected];
+      const done = own.status === 'manual' || own.status === 'gpt';
+      return h('section', { class: 'sums chosen', id: 'box-summary', 'aria-label': `${chosen.name}的花費和營養` },
+        h('h2', { class: 'sum-title' }, h('span', { class: 'soft' }, '這一格'), chosen.name),
+        line('花費', h('b', { class: 'num', id: 'chosen-cost' }, cost == null ? '還不能計算' : money(cost))),
+        line('營養', h('span', { class: `tag ${kind}`, id: 'chosen-nutrition' }, own.shared && own.values ? `${statusText}（按份數分配）` : statusText)),
+        done && h('table', { id: 'chosen-values' }, h('tbody', {}, nutritionRows(own.values))),
+        h('p', {}, '點便當外面，回到整個便當。'));
+    }
+    return h('section', { class: 'sums', id: 'box-summary', 'aria-label': '花費和營養' },
+      h('h2', { class: 'sum-title' }, '整個便當'),
+      line('便當花費', h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
+      line('營養', nutrition.complete ? h('span') : h('b', { id: 'box-incomplete' }, '尚未算完')),
+      nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values))),
+      aiButton(),
+      h('p', {}, '營養是估算值，不能當成醫療依據。'));
+  }
+
   function drawBox() {
     const result = preview(draft);
     const blocked = new Map((result.error?.dishes ?? []).map((one) => [one.index, one.code]));
@@ -717,14 +764,8 @@
     });
     const chosen = selected === null ? null : draft.dishes[selected];
     const chosenBar = chosen && (() => {
-      const [statusText, kind] = NUTRITION_LABELS[C.dishNutrition(state, chosen).status];
-      const cost = result.costs[selected];
       return h('div', { class: 'dish-bar', id: 'dish-bar' },
-        h('div', { class: 'stack tight grow' },
-          h('b', { id: 'chosen-name' }, chosen.name),
-          h('span', { class: 'row wrap' },
-            h('span', { class: 'num', id: 'chosen-cost' }, cost == null ? '還不能計算' : money(cost)),
-            h('span', { class: `tag ${kind}`, id: 'chosen-nutrition' }, statusText))),
+        h('b', { class: 'grow', id: 'chosen-name' }, chosen.name),
         button([ico('edit'), h('span', {}, '編輯')], () => editDish(selected), '', { id: 'edit-dish' }),
         button([ico('trash'), h('span', {}, '移除')], () => {
           draft.dishes.splice(selected, 1);
@@ -772,11 +813,7 @@
         h('div', { class: 'when' },
           h('label', { class: 'date-pick' }, h('span', { 'aria-hidden': 'true' }, dayLabel(draft.date)), ico('down'),
             h('input', {
-              type: 'date', id: 'bento-date', 'aria-label': `吃的日期，${dayLabel(draft.date)}`, value: draft.date, onchange: (event) => {
-                if (!event.target.value) return;
-                draft.date = event.target.value;
-                render(); // 日期會影響可以使用的庫存，所以要重新試算。
-              },
+              type: 'date', id: 'bento-date', 'aria-label': `吃的日期，${dayLabel(draft.date)}`, value: draft.date, onchange: (event) => changeDate(event.target.value),
             })),
           h('select', { id: 'bento-meal', 'aria-label': '餐別', value: draft.meal, onchange: change('meal') },
             C.MEALS.map((meal) => h('option', { value: meal }, meal))),
@@ -788,12 +825,7 @@
         h('div', { class: 'bento' }, inside),
         h('p', { class: 'visually-hidden', id: 'box-drag', 'aria-live': 'polite' }),
         chosenBar),
-      h('section', { class: 'sums', id: 'box-summary', 'aria-label': '花費和營養' },
-        h('div', {}, h('span', {}, '便當花費'), h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
-        h('div', {}, h('span', {}, '營養'), nutrition.complete ? h('span') : h('b', { id: 'box-incomplete' }, '尚未算完')),
-        nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values))),
-        aiButton(),
-        h('p', {}, '營養是估算值，不能當成醫療依據。')),
+      summary(chosen, result, nutrition),
       field('便當 memo', h('textarea', { id: 'bento-memo', maxlength: 500, value: draft.memo, oninput: change('memo') })),
       saved && h('div', { class: 'row' },
         button('複製便當', copyDraft, 'grow', { id: 'copy-bento' }),
@@ -826,6 +858,7 @@
       return;
     }
     let read = null;
+    const canShare = typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ text: asked.text }));
     openSheet(kind === 'cook' ? 'AI 計算整批營養' : 'AI 計算', (sheet) => {
       const request = h('textarea', { id: 'ai-request', class: 'ai-text', readonly: true, rows: 7, 'aria-label': '要交給 ChatGPT 的內容', value: asked.text });
       const result = h('div', { class: 'stack', id: 'ai-result', 'aria-live': 'polite' });
@@ -864,12 +897,21 @@
       }
       sheet.body.append(
         h('ol', { class: 'ai-steps' },
-          h('li', {}, step(1, '複製並打開 ChatGPT'), h('span', {}, `${kind === 'cook' ? '整批' : `${asked.entries.length} 道菜`}的食材、重量和料理方式。沒有日期、餐別、價格和 memo。`),
+          h('li', {}, step(1, canShare ? '交給 ChatGPT' : '複製並打開 ChatGPT'), h('span', {}, `${kind === 'cook' ? '整批' : `${asked.entries.length} 道菜`}的食材、重量和料理方式。沒有日期、餐別、價格和 memo。`),
             fold('看要傳送的內容', '', request, { id: 'ai-request-fold' }),
+            // 手機支援分享時，可以直接分享到 ChatGPT（業主試用回饋 3，要在手機上試過才知道能不能用）。
+            canShare && button([ico('share'), h('span', {}, '分享到 ChatGPT')], async () => {
+              try {
+                await navigator.share({ text: asked.text });
+              } catch (error) {
+                if (error?.name !== 'AbortError') toast('沒有分享成功，請改用「複製並打開 ChatGPT」。');
+              }
+            }, 'main', { id: 'ai-share' }),
             h('a', {
-              class: 'button main', id: 'ai-copy', href: CHATGPT, target: '_blank', rel: 'noopener noreferrer', onclick: () => copyText(asked.text, request),
+              class: `button ${canShare ? 'soft' : 'main'}`, id: 'ai-copy', href: CHATGPT, target: '_blank', rel: 'noopener noreferrer', onclick: () => copyText(asked.text, request),
             }, ico('copy'), h('span', {}, '複製並打開 ChatGPT'))),
-          h('li', {}, step(2, '在 ChatGPT 貼上並送出'), h('span', {}, '等它回答後，複製整個回答。')),
+          h('li', {}, step(2, canShare ? '在 ChatGPT 送出' : '在 ChatGPT 貼上並送出'),
+            h('span', {}, canShare ? '用分享時，選 ChatGPT，內容會帶到輸入框；用複製時要自己貼上。等它回答後，複製整個回答。' : '等它回答後，複製整個回答。')),
           h('li', {}, step(3, '貼回這裡'),
             h('div', { class: 'row' }, paste),
             button('貼上', async () => {
@@ -2026,7 +2068,7 @@
         h('span', { class: 'soft' }, isActual ? '包含調味料和耗材' : '包含預排的便當')),
       h('section', { class: 'ledger' },
         h('h2', {}, isActual ? '購買紀錄' : '便當紀錄'),
-        days.length ? days.map((day) => [h('h3', {}, dayLabel(day.date)), day.list.map((one) => h('button', { type: 'button', class: 'entry plain-entry', onclick: one.open },
+        days.length ? days.map((day) => [h('h3', { class: 'day-head' }, dayLabel(day.date)), day.list.map((one) => h('button', { type: 'button', class: 'entry plain-entry', onclick: one.open },
           one.bento && thumb(one.bento, true),
           h('b', {}, one.name), one.note && h('span', {}, one.note), one.tag && h('span', { class: 'tag' }, one.tag),
           h('span', { class: 'num' }, one.cost)))]) : empty('這段期間沒有紀錄。'),
@@ -2210,6 +2252,15 @@
   }
 
   // 顯示最新資料。便當內容和畫面要一起更新，不能只更新其中一個。
+  document.addEventListener('click', (event) => {
+    if (tab !== 'box' || selected === null || sheetOpen() || busy) return;
+    if (!event.target.isConnected || event.target.closest('.cloth, #tabs, dialog')) return;
+    selected = null;
+    const focusId = document.activeElement?.matches('input, textarea, select') ? document.activeElement.id : '';
+    render();
+    if (focusId) $(focusId)?.focus({ preventScroll: true });
+  });
+
   let drawLater = false;
   document.addEventListener('focusout', () => setTimeout(() => {
     if (drawLater && !document.activeElement?.matches('input, textarea')) refresh();
