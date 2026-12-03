@@ -168,6 +168,10 @@
   function openSheet(title, build, { small = false, isChanged = () => false, onclose } = {}) {
     const body = h('div', { class: 'body stack' });
     const footer = h('footer');
+    for (const one of [body, footer]) {
+      const add = one.append.bind(one);
+      one.append = (...items) => add(...items.flat(Infinity).filter((item) => item != null && item !== false));
+    }
     const error = h('p', { class: 'error', role: 'alert' });
     const dialog = h('dialog', { class: small ? 'small' : '', 'aria-label': title });
     const sheet = {
@@ -650,11 +654,13 @@
       'aria-pressed': String(isSelected),
       'aria-label': `${problem ? `${problem}，不能儲存。` : ''}${dish.name}，${dish.w}×${dish.h}，營養${statusText}。${isSelected ? '再點一次可以編輯。' : '點一下選取。'}`,
       style: place(dish),
-      onclick: () => {
+      onclick: (event) => {
         if (tile.dataset.dragged === 'yes') {
           tile.dataset.dragged = '';
           return;
         }
+        // 手指其實按在便當框上，手機把點擊算給旁邊的菜時，不算點這道菜（試用回饋第二輪 6）。
+        if (!pressedOn(event, tile)) return;
         if (selected === index) editDish(index);
         else {
           selected = index;
@@ -723,26 +729,24 @@
 
   // 便當下面的花費和營養。選取一道菜時只顯示這一格，取消選取後顯示整個便當（業主試用回饋 1、2）。
   function summary(chosen, result, nutrition) {
-    const line = (label, value) => h('div', { class: 'sum-line' }, h('span', {}, label), value);
+    const costCard = (label, value) => h('div', { class: 'sum-card sum-cost' }, h('span', {}, label), value);
+    const nutritionCard = (state, table) => h('div', { class: 'sum-card sum-nutrition' }, h('div', { class: 'sum-head' }, h('span', {}, '營養'), state), table);
     if (chosen) {
       const own = C.dishNutrition(state, chosen);
       const [statusText, kind] = NUTRITION_LABELS[own.status];
       const cost = result.costs[selected];
       const done = own.status === 'manual' || own.status === 'gpt';
       return h('section', { class: 'sums chosen', id: 'box-summary', 'aria-label': `${chosen.name}的花費和營養` },
-        h('h2', { class: 'sum-title' }, h('span', { class: 'soft' }, '這一格'), chosen.name),
-        line('花費', h('b', { class: 'num', id: 'chosen-cost' }, cost == null ? '還不能計算' : money(cost))),
-        line('營養', h('span', { class: `tag ${kind}`, id: 'chosen-nutrition' }, own.shared && own.values ? `${statusText}（按份數分配）` : statusText)),
-        done && h('table', { id: 'chosen-values' }, h('tbody', {}, nutritionRows(own.values))),
-        h('p', {}, '點便當外面，回到整個便當。'));
+        costCard('花費', h('b', { class: 'num', id: 'chosen-cost' }, cost == null ? '還不能計算' : money(cost))),
+        nutritionCard(h('span', { class: `tag ${kind}`, id: 'chosen-nutrition' }, own.shared && own.values ? `${statusText}（按份數分配）` : statusText),
+          done && h('table', { id: 'chosen-values' }, h('tbody', {}, nutritionRows(own.values)))));
     }
-    return h('section', { class: 'sums', id: 'box-summary', 'aria-label': '花費和營養' },
-      h('h2', { class: 'sum-title' }, '整個便當'),
-      line('便當花費', h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
-      line('營養', nutrition.complete ? h('span') : h('b', { id: 'box-incomplete' }, '尚未算完')),
-      nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values))),
+    return h('section', { class: 'sums', id: 'box-summary', 'aria-label': '便當的花費和營養' },
+      costCard('便當花費', h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
+      nutritionCard(nutrition.complete ? null : h('b', { id: 'box-incomplete' }, '尚未算完'),
+        nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values)))),
       aiButton(),
-      h('p', {}, '營養是估算值，不能當成醫療依據。'));
+      h('p', { class: 'sum-note' }, '營養是估算值，不能當成醫療依據。'));
   }
 
   function drawBox() {
@@ -1644,18 +1648,19 @@
     const start = JSON.stringify(form);
     const set = (key) => (event) => { form[key] = event.target.value; };
     const left = cook ? `${C.formatTenths(freeCooks(state).get(cook.id))} 份` : amount(material, stockLeft(state, material.id));
-    openSheet(`${(cook ?? material).name}：記錄其他用途`, (sheet) => {
+    openSheet(`${(cook ?? material).name}：其他料理／丟掉`, (sheet) => {
       const free = freeBatches(state);
+      sheet.body.classList.add('side');
       sheet.body.append(
-        h('p', { class: 'soft' }, `目前剩 ${left}。這裡記錄的數量不算便當花費。`),
-        choices('用途', [['other', '其他料理'], ['waste', '丟掉']], form.kind, (key) => { form.kind = key; }, { kind: 'even' }),
+        h('p', { class: 'soft' }, `剩 ${left}。不算進便當花費。`),
+        group('用途', choices('用途', [['other', '其他料理'], ['waste', '丟掉']], form.kind, (key) => { form.kind = key; }, { kind: 'even', hideLabel: true })),
         field(cook ? '份數（可以填 0.5）' : `數量（${material.unit}）`, numberInput({ id: 'out-qty', value: '', oninput: set('qty') })),
         ...(cook ? [] : [field('用哪一批', h('select', { id: 'out-batch', value: '', onchange: set('batchId') },
           h('option', { value: '' }, '先買的先扣'),
           state.batches.filter((b) => b.materialId === material.id && free.get(b.id) > 0).sort(C.byPurchase)
             .map((b) => h('option', { value: b.id }, `${b.date}・剩 ${amount(material, free.get(b.id))}`))))]),
         field('日期', h('input', { type: 'date', id: 'out-date', max: today(), value: form.date, onchange: set('date') })),
-        field('memo（可以不填）', textInput({ maxlength: 100, value: '', oninput: set('note') })));
+        field('memo', textInput({ maxlength: 100, placeholder: '可以不填', value: '', oninput: set('note') })));
       sheet.footer.append(h('div', { class: 'buttons' }, button('儲存紀錄', async () => {
         try {
           const qty = C.parseTenths(form.qty, cook ? '份數' : '數量');
@@ -1880,12 +1885,13 @@
     const freeCook = freeCooks(state);
     const materials = state.materials.filter((one) => stockLeft(state, one.id) > 0);
     const cooks = state.cooks.filter((cook) => freeCook.get(cook.id) > 0);
-    openSheet('記錄用途', (sheet) => {
+    openSheet('其他料理／丟掉', (sheet) => {
       const pick = (action) => () => {
         sheet.close();
         action();
       };
       sheet.body.append(
+        materials.length + cooks.length > 0 && h('p', { class: 'soft' }, '選一樣要記錄的材料或做好的菜。'),
         materials.length + cooks.length === 0 && empty('目前沒有庫存，也沒有做好的菜。'),
         materials.length > 0 && group('材料', h('div', { class: 'pick-list' }, materials.map((material) => button(
           [h('b', {}, material.name), h('span', { class: 'num' }, amount(material, stockLeft(state, material.id)))],
@@ -1979,7 +1985,7 @@
     const actions = {
       materials: button([ico('plus'), h('span', {}, '登記購買')], () => purchaseSheet(), 'main', { id: 'add-buy' }),
       cooks: button([ico('plus'), h('span', {}, '煮好一批菜')], () => cookSheet(null), 'main', { id: 'add-cook' }),
-      outs: button([ico('plus'), h('span', {}, '記錄用途')], pickOutSheet, 'main', { id: 'add-out' }),
+      outs: button([ico('plus'), h('span', {}, '其他料理／丟掉')], pickOutSheet, 'main', { id: 'add-out' }),
     };
     return h('div', { class: 'stack' },
       h('div', { class: 'page-top' },
@@ -2072,7 +2078,8 @@
           one.bento && thumb(one.bento, true),
           h('b', {}, one.name), one.note && h('span', {}, one.note), one.tag && h('span', { class: 'tag' }, one.tag),
           h('span', { class: 'num' }, one.cost)))]) : empty('這段期間沒有紀錄。'),
-        isActual && !month && wherePart(total)));
+      ),
+      isActual && !month && h('section', { class: 'ledger where-card' }, wherePart(total)));
   }
 
   // ---------- 設定、備份和還原 ----------
@@ -2252,9 +2259,18 @@
   }
 
   // 顯示最新資料。便當內容和畫面要一起更新，不能只更新其中一個。
+  // 手指按下的地方。手機會把點在按鈕旁邊的點擊算給那個按鈕；便當框很窄，點框常被算成點旁邊的菜。
+  let pressed = null;
+  // 觸控時，連 pointerdown 的目標也會被算給旁邊的按鈕，但座標還是手指真正的位置，所以用座標找。
+  document.addEventListener('pointerdown', (event) => { pressed = document.elementFromPoint(event.clientX, event.clientY) ?? event.target; }, { capture: true });
+  // 鍵盤操作沒有按下的位置（detail 是 0），照點擊的目標。
+  const pressedTarget = (event) => (event.detail > 0 && pressed?.isConnected ? pressed : event.target);
+  const pressedOn = (event, element) => element.contains(pressedTarget(event));
+
   document.addEventListener('click', (event) => {
     if (tab !== 'box' || selected === null || sheetOpen() || busy) return;
-    if (!event.target.isConnected || event.target.closest('.cloth, #tabs, dialog')) return;
+    const target = pressedTarget(event);
+    if (!target.isConnected || target.closest('#box .dish, #dish-bar button, #tabs, dialog')) return;
     selected = null;
     const focusId = document.activeElement?.matches('input, textarea, select') ? document.activeElement.id : '';
     render();

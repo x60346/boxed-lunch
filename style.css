@@ -468,3 +468,28 @@ button.ai-start { flex-basis: 100%; background: var(--paper); color: var(--kon);
 dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align-items: stretch; }
 /* 試用回饋 3：有「分享到 ChatGPT」時，複製改成第二選擇。 */
 a.button.soft { background: var(--mizu); color: var(--kon); font-size: var(--m); }
+/* 業主試用回饋第二輪（2026-12-03） */
+/* 4：花費和營養是兩塊白底卡片，一眼分得出來。 */
+.sums { display: grid; gap: 10px; padding: 14px 0; }
+.sums.chosen { box-shadow: none; padding-left: 0; }
+.sum-card { padding: 12px 14px; border-radius: 10px; background: var(--paper); }
+.sum-cost { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sum-cost b { font-size: var(--xl, 22px); }
+.sum-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 700; }
+.sum-nutrition table { width: 100%; margin-top: 6px; }
+.sum-nutrition tr:last-child > * { border-bottom: 0; }
+.sums .sum-note { margin: 0; font-size: var(--s); }
+/* 2：日期帶直接接在上一天的最後一筆下面，不留空白。 */
+.ledger h3.day-head { margin-top: 0; }
+.ledger .entry { min-height: 44px; }
+/* 3：錢用到哪裡是另一塊，和購買紀錄中間隔開。 */
+.ledger.where-card { margin-top: 14px; }
+.ledger.where-card > .fold { margin-top: 0; border-top: 0; padding-top: 0; }
+/* 1：兩個選項的按鈕外框完整，不被標題壓到。 */
+.group .choices.even { width: 100%; }
+.sums > .sum-nutrition { display: block; }
+/* 換頁時焦點移到內容區（給螢幕閱讀器），內容區本身不用畫焦點框。 */
+#view:focus, #view:focus-visible { outline: none; }
+.ledger:not(.where-card) { padding-bottom: 4px; }
+/* 2：每一筆的文字上下置中，下面才不會像多一塊空白。 */
+.ledger .entry { align-items: center; padding: 6px 0; }
