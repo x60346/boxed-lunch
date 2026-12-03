@@ -507,11 +507,11 @@
 
   function ingredientLine(state, item) {
     const m = state.materials.find((one) => one.id === item.materialId);
-    const per = m.unit === 'g' || m.gramsPerUnit == null ? '' : `，每${m.unit} ${formatTenths(m.gramsPerUnit)}g`;
-    return `- ${m.name} ${unitText(m, item.qty)}（可以吃的比例 ${m.ediblePct}%${per}）`;
+    const per = m.unit === 'g' || m.gramsPerUnit == null ? '' : `（每${m.unit} ${formatTenths(m.gramsPerUnit)}g）`;
+    return `- ${m.name} ${unitText(m, item.qty)}${per}`;
   }
 
-  // 要交給 ChatGPT 的內容。只有食材、重量、可以吃的比例、料理方式和代號（G 的第 1 步）。
+  // 要交給 ChatGPT 的內容。只有食材、重量、料理方式和代號（G 的第 1 步）。
   function aiRequest(state, kind, id) {
     const targets = aiTargets(state, kind, id);
     if (!targets.length) return null;
@@ -531,7 +531,7 @@
     });
     const example = JSON.stringify({ app: APP, request, dishes: entries.map((one) => ({ code: one.code, kcal: null, protein_g: null, fat_g: null, carb_g: null, sodium_mg: null })) });
     const text = [
-      `請估算下面${kind === 'cook' ? '這一整批菜' : `每道菜（共 ${entries.length} 道）`}的營養。重量是下鍋前的生重，「可以吃的比例」是扣掉骨頭或外皮後能吃的部分。`,
+      `請估算下面${kind === 'cook' ? '這一整批菜' : `每道菜（共 ${entries.length} 道）`}的營養。重量是下鍋前的生重；有骨頭或外皮時，只算能吃的部分。`,
       '填整道菜的總量，不是每 100 克。kcal 是大卡；protein_g、fat_g、carb_g 是公克；sodium_mg 是毫克。',
       '請只回答一個 JSON 程式碼區塊，不要加其他文字。request 和 code 照抄，把 null 換成估算的數字：',
       example,
@@ -628,8 +628,7 @@
   function readMaterial(value) {
     const unit = cleanText(value.unit, '單位', 4, true);
     const gramsPerUnit = unit === 'g' || value.gramsPerUnit == null ? null : needTenths(value.gramsPerUnit, '每單位的克數');
-    if (!Number.isInteger(value.ediblePct) || value.ediblePct < 1 || value.ediblePct > 100) fail('可以吃的比例要填 1～100 的整數。');
-    return { name: cleanText(value.name, '材料名稱', 20, true), unit, gramsPerUnit, ediblePct: value.ediblePct };
+    return { name: cleanText(value.name, '材料名稱', 20, true), unit, gramsPerUnit };
   }
 
   const readSeasonings = (list) => (list ?? [])
@@ -671,7 +670,8 @@
       const date = checkDate(op.date, '購買日', today);
       let { materialId } = op;
       if (materialId == null) {
-        const material = { id: takeId(), rev: 1, ...readMaterial(op.material) };
+        // 「可以吃的比例」已經拿掉（試用回饋第四輪 14）；欄位固定是 100，舊版 app 和備份才讀得懂。
+        const material = { id: takeId(), rev: 1, ...readMaterial(op.material), ediblePct: 100 };
         if (sameName(state, material.name)) fail(`已經有「${material.name}」，請從材料清單選擇。`);
         state.materials.push(material);
         materialId = material.id;

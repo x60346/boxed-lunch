@@ -30,7 +30,7 @@
   const stockLeft = (data, materialId) => stockTotals(data).get(materialId) ?? 0;
   const Store = BentoStore;
   const Icons = BentoIcons;
-  const METHODS = ['炒', '煎', '燙', '蒸', '滷', '烤', '炸', '涼拌', '生食'];
+  const METHODS = ['炒', '煎', '燙', '蒸', '水煮', '烤', '炸', '涼拌', '生食', '滷'];
   // 底部選單的順序：便當在中間，圖示較大（主要畫面）。圖示是自己畫的線條，f 是可以填色的部分。
   const TABS = [
     ['list', '總覽', '<path class="f" d="M5.5 8c7-.8 14-.6 21-.2.6 6.4.5 12.5 0 18.7-7 .7-14 .6-21 .1-.6-6.3-.5-12.4 0-18.6z"/><path d="M11 4.2l.2 5.5M21 4l-.2 5.8"/><path d="M5.4 14c7 .4 14-.3 21.3.1M11 20l2.5.1M18.5 19.8l2.6.2"/>'],
@@ -165,7 +165,8 @@
   }
 
   // 打開編輯畫面。按返回鍵或 Esc，等於按右上角的關閉。
-  function openSheet(title, build, { small = false, isChanged = () => false, onclose } = {}) {
+  // back：從另一個畫面打開時，左上角有「返回」，回到原本的畫面（試用回饋第四輪 12）。
+  function openSheet(title, build, { small = false, isChanged = () => false, onclose, back } = {}) {
     const body = h('div', { class: 'body stack' });
     const footer = h('footer');
     for (const one of [body, footer]) {
@@ -186,12 +187,14 @@
         if (stale) queueMicrotask(() => { if (stale) refresh(); });
       },
     };
-    const leave = async () => {
+    const leave = async (then) => {
       if (busy) return;
       if (isChanged() && await ask('放棄修改？', '剛才修改的內容還沒有保留。', [['leave', '放棄修改', 'danger'], ['stay', '繼續編輯', 'main']]) !== 'leave') return;
       sheet.close();
+      then?.();
     };
-    dialog.append(h('header', {}, h('h2', {}, title), button('✕', leave, 'plain icon-button', { 'aria-label': '關閉' })), body, footer);
+    dialog.append(h('header', {}, back && button(ico('left'), () => leave(back), 'plain icon-button', { 'aria-label': '返回', id: 'sheet-back' }),
+      h('h2', {}, title), button('✕', () => leave(), 'plain icon-button', { 'aria-label': '關閉' })), body, footer);
     dialog.addEventListener('cancel', (event) => {
       if (event.target !== dialog) return;
       event.preventDefault();
@@ -729,8 +732,7 @@
         return h('button', {
           type: 'button', 'data-date': date, class: hasBento(date) ? 'has' : '', 'aria-current': date === draft.date ? 'date' : null,
           'aria-label': `${dayLabel(date)}${date === today() ? '，今天' : ''}${hasBento(date) ? '，有便當' : ''}`, onclick: () => goTo(date, draft.meal),
-        }, h('span', { class: 'wd', 'aria-hidden': 'true' }, WEEKDAYS[i]), h('span', { class: 'dn', 'aria-hidden': 'true' }, String(Number(date.slice(8)))),
-        h('span', { class: 'has-mark', 'aria-hidden': 'true' }));
+        }, h('span', { class: 'wd', 'aria-hidden': 'true' }, WEEKDAYS[i]), h('span', { class: 'dn', 'aria-hidden': 'true' }, String(Number(date.slice(8)))));
       })),
       h('div', { class: 'meal-tabs', role: 'group', 'aria-label': '餐別' }, C.MEALS.map((meal) => h('button', {
         type: 'button', 'data-meal': meal, class: bentoAt(draft.date, meal) ? 'has' : '', 'aria-pressed': String(meal === draft.meal),
@@ -912,7 +914,8 @@
           else newDraft();
           render();
         }, '', { id: 'discard' })] : []),
-        button(dirty || !saved ? '儲存便當' : '已儲存', () => saveDraft(), 'main grow', { id: 'save-bento', disabled: !dirty })),
+        // 還沒存過、也沒有修改的空白便當，不用顯示儲存按鈕。
+        (dirty || saved) && button(dirty ? '儲存便當' : '已儲存', () => saveDraft(), 'main grow', { id: 'save-bento', disabled: !dirty })),
       );
       if (!dirty || why) unsaved.className = 'visually-hidden';
       else unsaved.className = '';
@@ -1048,7 +1051,7 @@
     const summary = h('summary', {}, h('span', {}, title), filled && h('span', { class: 'has' }, filled), ico('down'));
     return h('details', { class: 'fold', open: more.open || null, id: more.id }, summary, h('div', { class: 'fold-body' }, body));
   }
-  const COMMON_METHODS = ['煎', '炒', '滷', '烤', '蒸'];
+  const COMMON_METHODS = ['煎', '炒', '水煮', '烤', '蒸'];
 
   function mixEditor(record, { onchange, date, saved, locked = false }) {
     const form = {
@@ -1612,9 +1615,9 @@
   // ---------- 庫存 ----------
 
   // 登記購買。也可以用來補登，存好後會把材料編號交給 onsaved。
-  function purchaseSheet({ materialId = null, date = today(), onsaved } = {}) {
+  function purchaseSheet({ materialId = null, date = today(), onsaved, back } = {}) {
     const from = state;
-    const form = { stocked: 'yes', materialId: materialId ?? '', name: '', unit: 'g', grams: '', edible: '100', qty: '', price: '', date };
+    const form = { stocked: 'yes', materialId: materialId ?? '', name: '', unit: 'g', grams: '', qty: '', price: '', date };
     const start = JSON.stringify(form);
     openSheet('登記購買', (sheet) => {
       const set = (key, after) => (event) => {
@@ -1629,17 +1632,14 @@
           form.stocked === 'yes' && field('材料', h('select', { id: 'buy-material', value: form.materialId, onchange: set('materialId', draw) },
             h('option', { value: '' }, '＋ 新的材料'), state.materials.map((one) => h('option', { value: one.id }, one.name)))),
           !(form.stocked === 'yes' && chosen) && field('名稱', textInput({ id: 'buy-name', maxlength: 20, placeholder: form.stocked === 'yes' ? '例如：高麗菜' : '例如：醬油', value: form.name, oninput: set('name') })),
-          form.stocked === 'yes' && !chosen && [
-            h('div', { class: 'two' },
-              field('單位（g、ml、顆…）', textInput({ id: 'buy-unit', maxlength: 4, value: form.unit, oninput: set('unit'), onchange: draw })),
-              field('可以吃的比例（%）', priceInput({ id: 'buy-edible', value: form.edible, oninput: set('edible') }))),
-            unit !== 'g' && field(`每 1${unit} 大約幾克（可以不填）`, numberInput({ id: 'buy-grams', value: form.grams, oninput: set('grams') })),
-          ],
+          form.stocked === 'yes' && !chosen && h('div', { class: 'two' },
+            field('單位（g、ml、顆…）', textInput({ id: 'buy-unit', maxlength: 4, value: form.unit, oninput: set('unit'), onchange: draw })),
+            unit !== 'g' && field(`每 1${unit} 幾克`, numberInput({ id: 'buy-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }))),
           h('div', { class: 'two' },
             form.stocked === 'yes' && field(`數量（${unit}）`, numberInput({ id: 'buy-qty', value: form.qty, oninput: set('qty') })),
             field('總價（元）', priceInput({ id: 'buy-price', value: form.price, oninput: set('price') }))),
           field('購買日', h('input', { type: 'date', id: 'buy-date', max: today(), value: form.date, onchange: set('date') })),
-        ].flat().filter(Boolean));
+        ].filter(Boolean));
       };
       draw();
       sheet.body.append(
@@ -1666,20 +1666,16 @@
           sheet.fail(error);
         }
       }, 'main', { id: 'buy-save' })));
-    }, { isChanged: () => JSON.stringify(form) !== start });
+    }, { isChanged: () => JSON.stringify(form) !== start, back });
   }
 
-  function readMaterialForm(form) {
-    if (!/^\d+$/.test(form.edible.trim())) throw new C.RuleError('可以吃的比例要填 1～100 的整數。');
-    return {
-      name: form.name,
-      unit: form.unit.trim(),
-      gramsPerUnit: form.unit.trim() !== 'g' && form.grams.trim() ? C.parseTenths(form.grams, '每單位的克數') : null,
-      ediblePct: Number(form.edible),
-    };
-  }
+  const readMaterialForm = (form) => ({
+    name: form.name,
+    unit: form.unit.trim(),
+    gramsPerUnit: form.unit.trim() !== 'g' && form.grams.trim() ? C.parseTenths(form.grams, '每單位的克數') : null,
+  });
 
-  function editPurchaseSheet(batch) {
+  function editPurchaseSheet(batch, back) {
     const from = state;
     const material = materialOf(batch.materialId);
     const form = { qty: tenthsText(batch.qty), price: String(batch.price), date: batch.date };
@@ -1714,7 +1710,7 @@
           }
         }, 'danger', { id: 'edit-delete' }),
         !isGain && button('儲存修改', () => save(), 'main', { id: 'edit-save' })));
-    }, { isChanged: () => JSON.stringify(form) !== start });
+    }, { isChanged: () => JSON.stringify(form) !== start, back });
   }
 
   function expenseSheet(expense) {
@@ -1745,28 +1741,49 @@
     }, { isChanged: () => JSON.stringify(form) !== start });
   }
 
-  // 把材料或做好的菜，記為其他料理或丟掉。
-  function outSheet({ material, cook }) {
+  // 調整數量：其他料理、丟掉和盤點都會改變庫存，放在同一個畫面，用「用途」分開（試用回饋第四輪 13）。
+  // 其他料理和丟掉填用掉多少；盤點填實際剩多少。做好的菜沒有盤點。
+  function adjustSheet({ material, cook, back }) {
     const from = state;
+    const seen = cook ? freeCooks(state).get(cook.id) : stockLeft(state, material.id);
     const form = { kind: 'other', qty: '', batchId: '', date: today(), note: '' };
     const start = JSON.stringify(form);
     const set = (key) => (event) => { form[key] = event.target.value; };
-    const left = cook ? `${C.formatTenths(freeCooks(state).get(cook.id))} 份` : amount(material, stockLeft(state, material.id));
-    openSheet(`${(cook ?? material).name}：其他料理／丟掉`, (sheet) => {
+    const kinds = [['other', '其他料理'], ['waste', '丟掉'], ...(cook ? [] : [['count', '盤點']])];
+    openSheet(`${(cook ?? material).name}：調整數量`, (sheet) => {
       const free = freeBatches(state);
+      const parts = h('div', { class: 'side stack' });
+      const draw = () => {
+        const counting = form.kind === 'count';
+        parts.replaceChildren(...[
+          counting
+            ? field('實際剩', numberInput({ id: 'count-qty', placeholder: material.unit, value: form.qty, oninput: set('qty') }))
+            : field('用掉', numberInput({ id: 'out-qty', placeholder: cook ? '份（可以填 0.5）' : material.unit, value: form.qty, oninput: set('qty') })),
+          !counting && !cook && field('哪一批', h('select', { id: 'out-batch', value: form.batchId, onchange: set('batchId') },
+            h('option', { value: '' }, '先買的先扣'),
+            state.batches.filter((b) => b.materialId === material.id && free.get(b.id) > 0).sort(C.byPurchase)
+              .map((b) => h('option', { value: b.id }, `${b.date}・剩 ${amount(material, free.get(b.id))}`)))),
+          !counting && field('日期', h('input', { type: 'date', id: 'out-date', max: today(), value: form.date, onchange: set('date') })),
+          !counting && field('memo', textInput({ id: 'out-note', maxlength: 100, placeholder: '可以不填', value: form.note, oninput: set('note') })),
+        ].filter(Boolean));
+      };
+      draw();
       sheet.body.classList.add('side');
       sheet.body.append(
-        h('p', { class: 'soft' }, `剩 ${left}。不算進便當花費。`),
-        group('用途', choices('用途', [['other', '其他料理'], ['waste', '丟掉']], form.kind, (key) => { form.kind = key; }, { kind: 'even', hideLabel: true })),
-        field(cook ? '份數（可以填 0.5）' : `數量（${material.unit}）`, numberInput({ id: 'out-qty', value: '', oninput: set('qty') })),
-        ...(cook ? [] : [field('用哪一批', h('select', { id: 'out-batch', value: '', onchange: set('batchId') },
-          h('option', { value: '' }, '先買的先扣'),
-          state.batches.filter((b) => b.materialId === material.id && free.get(b.id) > 0).sort(C.byPurchase)
-            .map((b) => h('option', { value: b.id }, `${b.date}・剩 ${amount(material, free.get(b.id))}`))))]),
-        field('日期', h('input', { type: 'date', id: 'out-date', max: today(), value: form.date, onchange: set('date') })),
-        field('memo', textInput({ maxlength: 100, placeholder: '可以不填', value: '', oninput: set('note') })));
-      sheet.footer.append(h('div', { class: 'buttons' }, button('儲存紀錄', async () => {
+        h('p', { class: 'adjust-left' }, '現在剩 ', h('b', { class: 'num' }, cook ? `${C.formatTenths(seen)} 份` : amount(material, seen))),
+        group('用途', choices('用途', kinds, form.kind, (key) => {
+          form.kind = key;
+          form.qty = '';
+          draw();
+        }, { kind: 'even', hideLabel: true })),
+        parts);
+      sheet.footer.append(h('div', { class: 'buttons' }, button('儲存', async () => {
         try {
+          if (form.kind === 'count') {
+            await commit('stocktake', { materialId: material.id, actual: C.parseTenths(form.qty, '實際數量', { zero: true }), seen },
+              { sheet, from, done: '庫存已修正。' });
+            return;
+          }
           const qty = C.parseTenths(form.qty, cook ? '份數' : '數量');
           await commit('addOut', {
             kind: form.kind, date: form.date, note: form.note,
@@ -1775,91 +1792,71 @@
         } catch (error) {
           sheet.fail(error);
         }
-      }, 'main', { id: 'out-save' })));
-    }, { isChanged: () => JSON.stringify(form) !== start });
+      }, 'main', { id: 'adjust-save' })));
+    }, { isChanged: () => JSON.stringify({ ...form, kind: '' }) !== JSON.stringify({ ...JSON.parse(start), kind: '' }), back }); // 只換用途不算修改
   }
 
-  function stocktakeSheet(material) {
-    const from = state;
-    const seen = stockLeft(state, material.id);
-    let text = '';
-    openSheet(`盤點：${material.name}`, (sheet) => {
-      sheet.body.append(
-        h('p', {}, `app 裡的庫存是 ${amount(material, seen)}。`),
-        field(`實際數量（${material.unit}）`, numberInput({ id: 'count-qty', value: '', oninput: (event) => { text = event.target.value; } })),
-        h('p', { class: 'soft' }, '比較少時，減少的金額會記為「盤點差額」；比較多時，會增加一批 0 元庫存。'));
-      sheet.footer.append(h('div', { class: 'buttons' }, button('修正庫存', async () => {
-        try {
-          await commit('stocktake', { materialId: material.id, actual: C.parseTenths(text, '實際數量', { zero: true }), seen },
-            { sheet, from, done: '庫存已修正。' });
-        } catch (error) {
-          sheet.fail(error);
-        }
-      }, 'main', { id: 'count-save' })));
-    }, { isChanged: () => text !== '' });
-  }
-
-  function editMaterialSheet(material) {
-    const from = state;
-    const form = { name: material.name, unit: material.unit, grams: tenthsText(material.gramsPerUnit), edible: String(material.ediblePct) };
-    const start = JSON.stringify(form);
-    const set = (key) => (event) => { form[key] = event.target.value; };
-    const hasBatch = state.batches.some((batch) => batch.materialId === material.id);
-    openSheet('編輯材料', (sheet) => {
-      sheet.body.append(
-        field('名稱', textInput({ maxlength: 20, value: form.name, oninput: set('name') })),
-        field(hasBatch ? '單位（已經有紀錄，不能修改）' : '單位', textInput({ maxlength: 4, value: form.unit, disabled: hasBatch, oninput: set('unit') })),
-        ...(hasBatch && material.unit === 'g' ? [] : [field('每單位大約幾克（單位是 g 時不用填）', numberInput({ id: 'material-grams', value: form.grams, oninput: set('grams') }))]),
-        field('可以吃的比例（%）', priceInput({ id: 'material-edible', value: form.edible, oninput: set('edible') })),
-        h('p', { class: 'soft' }, '修改後，用到這個材料的菜會標示「需要重算」營養；成本不變。'));
-      sheet.footer.append(h('div', { class: 'buttons' },
-        !hasBatch && button('刪除材料', async () => {
-          if (await ask('刪除這個材料？', `要刪除「${material.name}」。`, [['yes', '確定刪除', 'danger'], ['', '不刪除', 'main']]) === 'yes') {
-            await commit('deleteMaterial', { id: material.id, rev: material.rev }, { sheet, from, done: '材料已刪除。' });
-          }
-        }, 'danger'),
-        button('儲存修改', async () => {
-          try {
-            await commit('editMaterial', { id: material.id, rev: material.rev, ...readMaterialForm(form) }, { sheet, from, done: '材料已修改。' });
-          } catch (error) {
-            sheet.fail(error);
-          }
-        }, 'main')));
-    }, { isChanged: () => JSON.stringify(form) !== start });
-  }
-
+  // 材料的詳細畫面：最上面是剩多少，接著是兩個常用動作和購買批次；名稱放在最下面，直接改（試用回饋第四輪 11、14）。
   function materialSheet(material) {
     const { costs } = summaryOf(state);
     const free = freeBatches(state);
     const batches = state.batches.filter((batch) => batch.materialId === material.id).sort(C.byPurchase);
+    const form = { name: material.name, grams: tenthsText(material.gramsPerUnit) };
+    const start = JSON.stringify(form);
+    const from = state;
     openSheet(material.name, (sheet) => {
-      // 先關閉這個畫面，再打開下一個，畫面才會是最新內容。
+      // 先關閉這個畫面，再打開下一個，畫面才會是最新內容。下一個畫面按「返回」會回到這裡。
+      const back = () => {
+        const latest = materialOf(material.id);
+        if (latest) materialSheet(latest);
+      };
       const next = (action) => () => {
         sheet.close();
         if (materialOf(material.id)) action();
         else toast('這個材料已經不在了。');
       };
+      const save = button('儲存修改', async () => {
+        try {
+          await commit('editMaterial', {
+            id: material.id, rev: material.rev, name: form.name, unit: material.unit,
+            gramsPerUnit: material.unit !== 'g' && form.grams.trim() ? C.parseTenths(form.grams, '每單位的克數') : null,
+          }, { sheet, from, done: '材料已修改。' });
+        } catch (error) {
+          sheet.fail(error);
+        }
+      }, 'main', { id: 'material-save', hidden: true });
+      const set = (key) => (event) => {
+        form[key] = event.target.value;
+        save.hidden = JSON.stringify(form) === start;
+      };
+      const total = sumOf(batches.filter((batch) => free.get(batch.id) > 0), 'qty');
+      const worth = batches.reduce((all, batch) => all + costs.batchLeft.get(batch.id), 0n);
       sheet.body.append(
-        h('div', { class: 'row between wrap' }, h('b', { class: 'num', id: 'material-left' }, `剩 ${C.formatTenths(stockLeft(state, material.id))}／${amount(material,
-          sumOf(batches.filter((batch) => free.get(batch.id) > 0), 'qty'))}`),
-          h('span', { class: 'num', id: 'material-value' }, `價值 ${money(batches.reduce((all, batch) => all + costs.batchLeft.get(batch.id), 0n))}`)),
-        h('div', { class: 'row between' },
-          h('span', { class: 'soft' }, `可以吃的比例 ${material.ediblePct}%${material.gramsPerUnit ? `・每 1${material.unit} 約 ${C.formatTenths(material.gramsPerUnit)}g` : ''}`)),
-        h('div', { class: 'buttons' },
-          button('再買一批', next(() => purchaseSheet({ materialId: material.id }))),
-          button('其他料理／丟掉', next(() => outSheet({ material })), '', { id: 'material-out' }),
-          button('盤點', next(() => stocktakeSheet(material)), '', { id: 'material-count' }),
-          button('編輯材料', next(() => editMaterialSheet(material)), '', { id: 'material-edit' })),
-        h('h3', {}, '購買批次'),
-        h('p', { class: 'soft' }, '點一下可以修改或刪除。'),
-        batches.length ? h('div', { class: 'stack tight' }, batches.map((batch) => h('button', {
-          type: 'button', class: 'card line batch', 'data-batch': batch.id, onclick: next(() => editPurchaseSheet(batch)),
-        },
-        h('div', { class: 'row between' }, h('b', {}, batch.kind === 'gain' ? `${batch.date} 盤點增加` : `${batch.date} 購買`),
-          h('span', { class: 'num' }, `${amount(material, batch.qty)}・${batch.price} 元`)),
-        h('span', { class: 'soft' }, `剩 ${amount(material, free.get(batch.id))}，價值 ${money(costs.batchLeft.get(batch.id))}`)))) : empty('還沒有購買紀錄。'));
-      sheet.footer.append(h('div', { class: 'buttons' }, button('關閉', () => sheet.close())));
-    });
+        h('div', { class: 'stock-head' },
+          h('p', { class: 'stock-left' }, h('small', {}, '剩'), h('b', { class: 'num', id: 'material-left' }, amount(material, stockLeft(state, material.id)))),
+          h('p', { class: 'soft' }, h('span', { class: 'num' }, `共 ${amount(material, total)}`), '・', h('span', { class: 'num', id: 'material-value' }, `價值 ${money(worth)}`))),
+        h('div', { class: 'buttons even' },
+          button('調整數量', next(() => adjustSheet({ material, back })), '', { id: 'material-adjust' }),
+          button('再買一批', next(() => purchaseSheet({ materialId: material.id, back })), '', { id: 'material-buy' })),
+        h('section', {}, h('h3', {}, '購買批次'),
+          batches.length ? batches.map((batch) => h('button', {
+            type: 'button', class: 'entry batch', 'data-batch': batch.id, onclick: next(() => editPurchaseSheet(batch, back)),
+          },
+          h('span', { class: 'info' }, h('b', {}, batch.kind === 'gain' ? `${batch.date} 盤點增加` : `${batch.date} 購買`),
+            h('span', { class: 'soft' }, `剩 ${amount(material, free.get(batch.id))}，價值 ${money(costs.batchLeft.get(batch.id))}`)),
+          h('span', { class: 'num' }, `${amount(material, batch.qty)}・${batch.price} 元`))) : empty('還沒有購買紀錄。')),
+        h('section', { class: 'stack tight' }, h('h3', {}, '材料資料'),
+          field('名稱', textInput({ id: 'material-name', maxlength: 20, value: form.name, oninput: set('name') })),
+          // 已經有紀錄的材料不能改單位，只顯示文字。
+          h('p', { id: 'material-unit' }, '單位：', h('b', {}, material.unit)),
+          material.unit !== 'g' && field(`每 1${material.unit} 幾克`, numberInput({ id: 'material-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }))),
+        !batches.length && button('刪除材料', async () => {
+          if (await ask('刪除這個材料？', `要刪除「${material.name}」。`, [['yes', '確定刪除', 'danger'], ['', '不刪除', 'main']]) === 'yes') {
+            await commit('deleteMaterial', { id: material.id, rev: material.rev }, { sheet, from, done: '材料已刪除。' });
+          }
+        }, 'danger', { id: 'material-delete' }));
+      sheet.footer.append(h('div', { class: 'buttons' }, save, button('關閉', () => sheet.close())));
+    }, { isChanged: () => JSON.stringify(form) !== start });
   }
 
   function cookSheet(cook) {
@@ -1912,11 +1909,11 @@
         const { costs } = summaryOf(state);
         sheet.body.append(
           h('p', {}, `剩 ${C.formatTenths(freeCooks(state).get(cook.id))} 份，價值 ${money(costs.cookLeft.get(cook.id))}`),
-          button('其他料理／丟掉', async () => {
+          button('調整數量', async () => {
             if ((snapshot() !== before || nutrition.isChanged()) && await ask('放棄修改？', '要先離開這個畫面，剛才的修改不會保留。',
               [['leave', '放棄修改', 'danger'], ['', '繼續編輯', 'main']]) !== 'leave') return;
             sheet.close();
-            outSheet({ cook });
+            adjustSheet({ cook, back: () => { const latest = state.cooks.find((one) => one.id === cook.id); if (latest) cookSheet(latest); } });
           }, '', { id: 'cook-out' }));
       }
       sheet.body.append(
@@ -1989,7 +1986,7 @@
     const freeCook = freeCooks(state);
     const materials = state.materials.filter((one) => stockLeft(state, one.id) > 0);
     const cooks = state.cooks.filter((cook) => freeCook.get(cook.id) > 0);
-    openSheet('其他料理／丟掉', (sheet) => {
+    openSheet('記錄用途', (sheet) => {
       const pick = (action) => () => {
         sheet.close();
         action();
@@ -1999,10 +1996,10 @@
         materials.length + cooks.length === 0 && empty('目前沒有庫存，也沒有做好的菜。'),
         materials.length > 0 && group('材料', h('div', { class: 'pick-list' }, materials.map((material) => button(
           [h('b', {}, material.name), h('span', { class: 'num' }, amount(material, stockLeft(state, material.id)))],
-          pick(() => outSheet({ material })), 'soft-button', { 'data-pick': material.name })))),
+          pick(() => adjustSheet({ material })), 'soft-button', { 'data-pick': material.name })))),
         cooks.length > 0 && group('做好的菜', h('div', { class: 'pick-list' }, cooks.map((cook) => button(
           [h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}份`)],
-          pick(() => outSheet({ cook })), 'soft-button', { 'data-pick': cook.name })))));
+          pick(() => adjustSheet({ cook })), 'soft-button', { 'data-pick': cook.name })))));
       sheet.footer.append(h('div', { class: 'buttons' }, button('關閉', () => sheet.close())));
     }, { small: true });
   }

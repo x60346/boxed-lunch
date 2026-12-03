@@ -37,6 +37,7 @@
   --r-control: 8px;  /* 按鈕、選項 */
   --r-surface: 12px; /* 白底區塊 */
   --r-sheet: 16px;   /* 編輯畫面 */
+  --r-inner: calc(var(--r-control) - 1.5px); /* 有外框的選項組裡，最旁邊的按鈕：比外框小一點，圓角才不會被蓋掉 */
   --focus: var(--kon);
   color-scheme: light;
 }
@@ -65,6 +66,8 @@ td, th { padding: var(--sp2) 2px; border-bottom: 1px solid var(--pale); text-ali
 td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr:last-child > * { border-bottom: 0; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* 輸入欄的焦點畫在框線上，不往外長，才不會比外面的框大（試用回饋第四輪 7） */
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; border-color: var(--focus); box-shadow: inset 0 0 0 1.5px var(--focus); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* ---------- 小工具 ---------- */
@@ -115,6 +118,9 @@ textarea { min-height: 68px; resize: vertical; }
 /* 兩三個選項連在一起（手動／AI、其他料理／丟掉）：一定放在 group 裡，標題不放在外框上 */
 .choices.even { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 0; width: 100%; border: 1.5px solid var(--kon); border-radius: var(--r-control); }
 .choices.even button { border-radius: 0; background: var(--paper); }
+.choices.even button:first-of-type { border-radius: var(--r-inner) 0 0 var(--r-inner); }
+.choices.even button:last-of-type { border-radius: 0 var(--r-inner) var(--r-inner) 0; }
+.choices.even button:focus-visible { outline-offset: -3px; } /* 焦點框畫在按鈕裡面，不會超出外框 */
 .choices.even button[aria-pressed="true"] { background: var(--kon); }
 .choices.methods { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 圖案只顯示圖，名稱留給螢幕閱讀器 */
@@ -129,7 +135,7 @@ textarea { min-height: 68px; resize: vertical; }
 .tabs button { margin-bottom: -1px; border-bottom: 4px solid transparent; border-radius: 0; background: none; font-weight: 500; }
 .tabs button[aria-pressed="true"] { border-color: var(--kon); font-weight: 700; }
 .look { display: flex; border: 1.5px solid var(--mid); border-radius: var(--r-control); }
-.look button { display: grid; place-items: center; align-content: center; min-width: var(--tap); padding: 2px var(--sp2); border-radius: 6px; background: none; font-size: var(--s); font-weight: 500; line-height: 1.3; white-space: nowrap; }
+.look button { display: grid; place-items: center; align-content: center; min-width: var(--tap); padding: 2px var(--sp2); border-radius: var(--r-inner); background: none; font-size: var(--s); font-weight: 500; line-height: 1.3; white-space: nowrap; }
 .look button[aria-pressed="true"] { z-index: 1; background: var(--paper); box-shadow: 0 0 0 2px var(--kon); font-weight: 700; }
 .look .ico { width: 18px; height: 18px; }
 .page-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp2) var(--sp3); }
@@ -144,12 +150,12 @@ textarea { min-height: 68px; resize: vertical; }
 .sheet-list, .ledger { margin: 0 calc(var(--page) * -1); background: var(--paper); }
 .ledger { padding: 0 var(--page); }
 .sheet-list > * + * { background: linear-gradient(var(--pale), var(--pale)) 50% 0 / calc(100% - var(--page) * 2) 1px no-repeat; }
-.list-head, .ledger > h2 { padding: var(--sp3) 0; font-size: var(--m); line-height: var(--lh); }
+.ledger > h2, .where-card > .fold > summary { font: 700 var(--l)/var(--lh) var(--serif); } /* 區塊標題：明體、比清單的每一列大，一看就知道是另一塊 */
+.ledger > h2 { padding: var(--sp4) 0 var(--sp3); }
 .day-head { margin: 0 calc(var(--page) * -1); padding: 6px var(--page); background: var(--mizu); color: var(--mid); font-size: var(--s); font-weight: 700; line-height: 18px; }
 .entry { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp3); width: 100%; min-height: var(--row); padding: 6px 0; border-radius: 0; background: none; text-align: left; font-weight: 500; line-height: var(--lh); }
 .entry + .entry { border-top: 1px solid var(--pale); }
 .entry .num:last-child { margin-left: auto; }
-.entry .thumb { width: var(--tap); padding: 2px; }
 .tag { display: inline-block; padding: 0 var(--sp2); border-radius: var(--r-input); background: var(--mizu); font-size: var(--s); font-weight: 700; line-height: var(--lh); white-space: nowrap; }
 .tag.warn { background: var(--honey); color: var(--kon); }
 .has { padding: 0 var(--sp2); border-radius: var(--r-input); background: var(--mizu); font-weight: 700; }
@@ -170,9 +176,10 @@ dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgb(20 36 51 / 50%); }
 dialog.small { width: min(92vw, 420px); margin: auto; border-radius: var(--r-sheet); }
 dialog header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp2); padding: var(--sp1) var(--sp2) var(--sp1) var(--sp4); background: var(--mizu); }
-dialog header h2 { font: 700 var(--xl)/1.5 var(--serif); }
+dialog header h2 { flex: 1; font: 700 var(--xl)/1.5 var(--serif); }
 dialog header button { background: none; }
 dialog .body { padding: var(--sp3) var(--sp4); overflow-y: auto; overscroll-behavior: contain; }
+dialog .body section > h3 { padding-bottom: var(--sp1); } /* 編輯畫面裡每一段的小標題 */
 dialog footer { display: grid; gap: var(--sp1); padding: var(--sp2) var(--sp4) calc(var(--sp3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--pale); background: var(--paper); }
 dialog footer:has(> .error:only-child:empty) { display: none; } /* 沒有按鈕的畫面（例如選日期）不留空白的底部 */
 dialog footer > .row b, dialog footer #dish-cost { font-size: var(--l); }
@@ -188,7 +195,7 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
 .group-body { display: grid; gap: var(--sp2); min-width: 0; }
 .group-body > .soft-button { width: 100%; }
 .group-body > .plain { justify-self: start; min-height: 32px; padding: 0; font-size: var(--s); }
-#toast, .sheet-toast { position: fixed; z-index: 20; left: 50%; top: calc(var(--sp3) + env(safe-area-inset-top)); width: max-content; max-width: min(90vw, 500px); padding: var(--sp2) var(--sp4); border-radius: var(--r-control); background: var(--kon); color: var(--paper); transform: translateX(-50%); white-space: pre-line; pointer-events: none; }
+#toast, .sheet-toast { position: fixed; z-index: 20; left: 50%; top: calc(var(--sp3) + env(safe-area-inset-top)); width: max-content; max-width: min(90vw, 500px); padding: var(--sp2) var(--sp4); border: 1px solid var(--pale); border-left: 4px solid var(--honey); border-radius: var(--r-control); background: var(--paper); color: var(--kon); font-weight: 500; box-shadow: 0 6px 20px rgb(41 73 102 / 35%); transform: translateX(-50%); white-space: pre-line; pointer-events: none; } /* 白底加陰影：疊在深藍的日期列或按鈕上也看得清楚 */
 #toast:empty { display: none; }
 
 /* ---------- 底部選單：便當在中間，圓形底圖往上凸出 ---------- */
@@ -219,9 +226,9 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
 .week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: var(--sp1) 0 var(--sp2); }
 .week-strip button { display: grid; justify-items: center; gap: 2px; min-height: 0; padding: var(--sp1) 0; border-radius: var(--r-control); background: none; color: var(--paper); font-weight: 500; line-height: 1.2; }
 .week-strip .wd { font-size: var(--s); opacity: .75; }
-.week-strip .dn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font: 700 var(--l)/1 var(--sans); }
-.week-strip .has-mark { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
-.week-strip button.has .has-mark { background: var(--paper); }
+.week-strip .dn { position: relative; display: grid; place-items: center; width: 38px; height: 38px; padding-bottom: 9px; border-radius: 50%; font: 700 var(--l)/1 var(--sans); }
+.week-strip button.has .dn::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--paper); } /* 小點放在圓裡面、數字下面，選到時不會貼在圓的邊上 */
+.week-strip button[aria-current="date"].has .dn::after { background: var(--kon); }
 .week-strip button[aria-current="date"] .dn { background: var(--honey); color: var(--kon); }
 .meal-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-bottom: var(--sp2); padding: 2px; border-radius: var(--r-control); background: rgb(251 253 253 / 12%); }
 .meal-tabs button { min-height: 36px; padding: 0; border-radius: 6px; background: none; color: var(--paper); font-weight: 500; }
@@ -230,9 +237,8 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
 /* 整個月（從月份打開） */
 .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
 .month-grid .wd { padding: var(--sp1) 0; color: var(--mid); font-size: var(--s); }
-.month-grid button { justify-self: center; width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; background: none; font-weight: 500; } /* 選到的那天和日期列一樣是圓 */
-.month-grid button { position: relative; }
-.month-grid button.has::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--kon); } /* 和日期列一樣用小點表示有便當 */
+.month-grid button { justify-self: center; width: 40px; height: 40px; position: relative; min-height: 0; padding: 0 0 9px; border-radius: 50%; background: none; font-weight: 500; } /* 選到的那天和日期列一樣是圓 */
+.month-grid button.has::after { content: ''; position: absolute; left: 50%; bottom: 5px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--kon); } /* 和日期列一樣用小點表示有便當 */
 .month-grid button[aria-current="date"] { background: var(--honey); color: var(--kon); font-weight: 700; }
 /* 便當盒 */
 .bento { padding: 9px; border-radius: 20px; background: var(--pale); color: var(--kon); --focus: var(--kon); }
@@ -354,7 +360,7 @@ button.ai-start { width: 100%; background: var(--paper); color: var(--kon); box-
 .thumb .dish { padding: 1px; }
 .thumb .dish::before { border-width: 1px; border-radius: 3px; background: var(--fill, var(--paper)); }
 .thumb .dish > svg { width: 80%; height: 80%; flex: 0 1 auto; }
-.thumb.mini { width: 100%; padding: 2px; border-radius: 5px; }
+.thumb.mini { width: var(--tap); padding: 2px; border-radius: 5px; } /* 記帳的便當紀錄：一列裡的小縮圖 */
 .thumb.mini .dish > svg { display: none; }
 
 /* ---------- 總覽 ---------- */
@@ -406,6 +412,12 @@ button.ai-start { width: 100%; background: var(--paper); color: var(--kon); box-
 .used-up .gone { display: flex; gap: var(--sp3); min-height: 36px; font-weight: 500; text-decoration: none; }
 .pick-list { display: grid; gap: var(--sp1); }
 .pick-list button { display: flex; justify-content: space-between; gap: var(--sp3); font-weight: 500; }
+/* 材料的詳細畫面：最上面的剩餘量最大，動作按鈕其次 */
+.stock-head { display: grid; gap: var(--sp1); }
+.stock-left { display: flex; align-items: baseline; gap: var(--sp2); }
+.stock-left small { font-size: var(--l); font-weight: 700; }
+.stock-left b { font: 700 var(--xxl)/1.1 var(--serif); }
+.adjust-left b { font-size: var(--l); }
 /* 其他用途：每種有自己的顏色、圖示和文字 */
 .out { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: var(--sp3); align-items: center; padding: var(--sp2) var(--page); }
 .out .badge { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
@@ -432,13 +444,14 @@ button.ai-start { width: 100%; background: var(--paper); color: var(--kon); box-
 .where-list .chip.unused { background: var(--mizu); outline: 1.5px solid var(--pale); outline-offset: -1.5px; }
 .where-list tr.sub th { padding-left: 40px; border-bottom: 0; }
 .where-list tr.sub td { border-bottom: 0; }
-.where-list tr.total > * { border-top: 3px double var(--kon); border-bottom: 3px double var(--kon); font-size: var(--l); font-weight: 700; }
+.where-list tr.total > * { padding-top: var(--sp3); border-top: 1.5px solid var(--kon); border-bottom: 0; font-size: var(--l); font-weight: 700; } /* 合計：上面一條深色線，和上面的項目分開 */
 
 /* ---------- 小手機 ---------- */
 @media (max-width: 350px) {
   :root { --page: var(--sp3); }
   .inside { --gap: 3px; }
-  .week-strip .dn { width: 30px; height: 30px; }
+  .week-strip .dn { width: 34px; height: 34px; padding-bottom: 8px; }
+  .week-strip button.has .dn::after { bottom: 4px; }
   .side > label.field, .group { grid-template-columns: minmax(0, 1fr); }
   .group > h3 { padding: var(--sp1) 0 0; }
 }
