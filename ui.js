@@ -373,45 +373,25 @@
     }
   }
 
-  async function saveDraft() {
+  async function saveDraft(replace = draft.replace ?? null, done = '便當已儲存，庫存也更新了。') {
     const isNew = draft.id == null;
     const saving = copy(draft);
+    delete saving.replace;
     const ids = new Set(state.bentos.map((one) => one.id));
-    await write(async () => {
-      const next = await Store.commit({ type: 'saveBento', epoch: saving.epoch, draft: saving }, time());
+    return write(async () => {
+      const next = await Store.commit({ type: 'saveBento', epoch: saving.epoch, draft: saving, ...(replace ? { replace } : {}) }, time());
       const saved = isNew ? next.bentos.filter((one) => !ids.has(one.id)).at(-1) : next.bentos.find((one) => one.id === saving.id);
       draft = { ...copy(saved), epoch: next.epoch };
       draftBase = JSON.stringify(draft);
       return next;
     }, {
-      done: '便當已儲存，庫存也更新了。',
+      done,
       onfail: (problem) => {
         render();
         toast(problem instanceof C.RuleError ? `沒有儲存：${problem.message}` : explain(problem));
         document.querySelector('#box .dish.blocked')?.scrollIntoView({ block: 'center' });
       },
     });
-  }
-
-  async function copyDraft() {
-    if (!await canLeaveDraft()) return;
-    if (isDirty()) {
-      const original = state.bentos.find((one) => one.id === draft.id);
-      if (!original) return;
-      setDraft(original);
-    }
-    const next = copy(draft);
-    delete next.id;
-    delete next.rev;
-    next.date = today();
-    for (const dish of next.dishes) {
-      delete dish.id;
-      for (const item of dish.items) delete item.id;
-    }
-    draft = next;
-    draftBase = '';
-    render();
-    toast('已複製。選好日期後，按「儲存便當」才會扣庫存。');
   }
 
   async function deleteDraft() {
@@ -707,25 +687,156 @@
     }, 'ai-start', { id: 'ai-start' });
   }
 
-  // 換日期。便當裡已經有菜時，先問要把便當移過去，還是在新日期開新便當（業主試用回饋 5）。
-  async function changeDate(date) {
-    if (!date || date === draft.date) return;
-    if (draft.dishes.length) {
-      const answer = await ask(`換到${dayLabel(date)}？`, '這個便當裡已經有菜。', [
-        ['move', '把這個便當移過去', 'soft-button'], ['new', '在這一天開新便當', 'soft-button'], ['', '取消', 'plain']]);
-      if (answer === 'new') {
-        if (await canLeaveDraft()) newDraft(date);
-        render();
-        return;
-      }
-      if (answer !== 'move') {
-        render(); // 取消：日期換回原本的。
-        return;
-      }
-    }
-    draft.date = date;
-    render(); // 日期會影響可以使用的庫存，所以要重新試算。
+  // ---------- 便當頁上方：一週日期列、餐別、整個月（試用回饋第三輪 2、3） ----------
+  // 換日期和換餐別都是「去看那一天、那一餐」，不會搬動便當；搬便當用「移到其他日期」。
+  const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  const bentoAt = (date, meal) => state.bentos.find((one) => one.date === date && one.meal === meal);
+  const hasBento = (date) => state.bentos.some((one) => one.date === date);
+  function addDays(date, days) {
+    const d = new Date(`${date}T12:00:00`);
+    d.setDate(d.getDate() + days);
+    return dateText(d);
   }
+  const weekStart = (date) => addDays(date, -new Date(`${date}T12:00:00`).getDay());
+
+  // 切到某一天、某一餐。現在的便當還沒儲存時，先問要儲存、放棄還是回去編輯。傳回有沒有切過去。
+  async function goTo(date, meal) {
+    if (date === draft.date && meal === draft.meal) return true;
+    if (isDirty()) {
+      const answer = await ask('還沒儲存', `${dayLabel(draft.date)}${draft.meal}的便當還沒儲存。`,
+        [['save', '儲存後切換', 'main'], ['leave', '放棄修改', 'danger'], ['stay', '回去編輯', '']]);
+      if (answer === 'save') {
+        if (!await saveDraft()) return false;
+      } else if (answer !== 'leave') return false;
+    }
+    const saved = bentoAt(date, meal);
+    setDraft(saved ?? { date, meal, memo: '', dishes: [] });
+    render();
+    return true;
+  }
+
+  function dateNav() {
+    const start = weekStart(draft.date);
+    const [y, m] = draft.date.split('-').map(Number);
+    return [
+      h('div', { class: 'month-row' },
+        button(ico('left'), () => goTo(addDays(draft.date, -7), draft.meal), 'icon-button', { id: 'prev-week', 'aria-label': '上一週' }),
+        button([h('span', {}, `${y}年${m}月`), ico('down')], monthSheet, 'month', { id: 'month-pick', 'aria-label': `${y}年${m}月，選日期` }),
+        draft.date !== today() && button('今天', () => goTo(today(), draft.meal), 'to-today', { id: 'to-today' }),
+        button(ico('right'), () => goTo(addDays(draft.date, 7), draft.meal), 'icon-button', { id: 'next-week', 'aria-label': '下一週' })),
+      h('div', { class: 'week-strip', role: 'group', 'aria-label': '這一週' }, Array.from({ length: 7 }, (_, i) => {
+        const date = addDays(start, i);
+        return h('button', {
+          type: 'button', 'data-date': date, class: hasBento(date) ? 'has' : '', 'aria-current': date === draft.date ? 'date' : null,
+          'aria-label': `${dayLabel(date)}${date === today() ? '，今天' : ''}${hasBento(date) ? '，有便當' : ''}`, onclick: () => goTo(date, draft.meal),
+        }, h('span', { class: 'wd', 'aria-hidden': 'true' }, WEEKDAYS[i]), h('span', { class: 'dn', 'aria-hidden': 'true' }, String(Number(date.slice(8)))),
+        h('span', { class: 'has-mark', 'aria-hidden': 'true' }));
+      })),
+      h('div', { class: 'meal-tabs', role: 'group', 'aria-label': '餐別' }, C.MEALS.map((meal) => h('button', {
+        type: 'button', 'data-meal': meal, class: bentoAt(draft.date, meal) ? 'has' : '', 'aria-pressed': String(meal === draft.meal),
+        'aria-label': `${meal}${bentoAt(draft.date, meal) ? '，有便當' : ''}`, onclick: () => goTo(draft.date, meal),
+      }, meal))),
+    ];
+  }
+
+  // 整個月：點一天就切過去。
+  function monthSheet() {
+    let month = draft.date.slice(0, 7);
+    openSheet('選日期', (sheet) => {
+      const box = h('div', { class: 'stack' });
+      const draw = () => {
+        const [y, m] = month.split('-').map(Number);
+        const cells = WEEKDAYS.map((day) => h('span', { class: 'wd', 'aria-hidden': 'true' }, day));
+        for (let i = 0; i < new Date(y, m - 1, 1).getDay(); i += 1) cells.push(h('span'));
+        for (let d = 1; d <= new Date(y, m, 0).getDate(); d += 1) {
+          const date = `${month}-${pad(d)}`;
+          cells.push(h('button', {
+            type: 'button', class: hasBento(date) ? 'has' : '', 'data-date': date, 'aria-current': date === draft.date ? 'date' : null,
+            'aria-label': `${m}月${d}日${hasBento(date) ? '，有便當' : ''}`,
+            onclick: async () => {
+              sheet.close();
+              await goTo(date, draft.meal);
+            },
+          }, String(d)));
+        }
+        box.replaceChildren(monthBar(month, (next) => {
+          month = next;
+          draw();
+        }), h('div', { class: 'month-grid' }, cells));
+      };
+      draw();
+      sheet.body.append(box);
+    });
+  }
+
+  // 移到其他日期、複製到：選日期和餐別；那裡已經有便當時，按鈕變成「覆蓋」（試用回饋第三輪 2）。
+  function targetSheet(kind) {
+    if (kind === 'move' && isDirty()) {
+      toast('便當有還沒儲存的修改。請先儲存或放棄，才能移到其他日期。');
+      return;
+    }
+    const source = draft;
+    const form = { date: source.date, meal: source.meal };
+    const occupied = () => {
+      const one = bentoAt(form.date, form.meal);
+      return one && one.id !== source.id ? one : null;
+    };
+    openSheet(kind === 'move' ? '移到其他日期' : '複製到', (sheet) => {
+      const warn = h('p', { class: 'tag warn', id: 'target-warn' });
+      const go = button('', async () => {
+        const one = occupied();
+        const replace = one ? { id: one.id, rev: one.rev } : null;
+        sheet.close();
+        if (kind === 'move') {
+          const before = { date: draft.date, meal: draft.meal };
+          Object.assign(draft, form);
+          if (!await saveDraft(replace, `已移到${dayLabel(form.date)}${form.meal}。`)) {
+            Object.assign(draft, before);
+            render();
+          }
+          return;
+        }
+        const next = copy(source);
+        delete next.id;
+        delete next.rev;
+        for (const dish of next.dishes) {
+          delete dish.id;
+          for (const item of dish.items) delete item.id;
+        }
+        Object.assign(next, form, { replace });
+        selected = null;
+        draft = next;
+        draftBase = '';
+        render();
+        toast('已複製。按「儲存便當」才會扣庫存。');
+      }, 'main', { id: 'target-go' });
+      const update = () => {
+        const one = occupied();
+        warn.hidden = !one;
+        warn.textContent = one ? `${dayLabel(form.date)}${form.meal}已經有便當` : '';
+        go.textContent = one ? '覆蓋' : (kind === 'move' ? '移過去' : '複製過去');
+        go.disabled = kind === 'move' && form.date === source.date && form.meal === source.meal;
+      };
+      sheet.body.classList.add('side');
+      sheet.body.append(
+        field('日期', h('input', {
+          type: 'date', id: 'target-date', value: form.date, onchange: (event) => {
+            if (!event.target.value) return;
+            form.date = event.target.value;
+            update();
+          },
+        })),
+        group('餐別', choices('餐別', C.MEALS.map((meal) => [meal, meal]), form.meal, (key) => {
+          form.meal = key;
+          update();
+        }, { kind: 'even', hideLabel: true })),
+        warn);
+      sheet.footer.append(h('div', { class: 'buttons' }, go));
+      update();
+    });
+  }
+
+  const NUTRITION_NOTE = '營養是估算值，不能當成醫療依據。'; // 整個便當和單一道菜都顯示（試用回饋第三輪 1）
 
   // 便當下面的花費和營養。選取一道菜時只顯示這一格，取消選取後顯示整個便當（業主試用回饋 1、2）。
   function summary(chosen, result, nutrition) {
@@ -739,14 +850,15 @@
       return h('section', { class: 'sums chosen', id: 'box-summary', 'aria-label': `${chosen.name}的花費和營養` },
         costCard('花費', h('b', { class: 'num', id: 'chosen-cost' }, cost == null ? '還不能計算' : money(cost))),
         nutritionCard(h('span', { class: `tag ${kind}`, id: 'chosen-nutrition' }, own.shared && own.values ? `${statusText}（按份數分配）` : statusText),
-          done && h('table', { id: 'chosen-values' }, h('tbody', {}, nutritionRows(own.values)))));
+          done && h('table', { id: 'chosen-values' }, h('tbody', {}, nutritionRows(own.values)))),
+        h('p', { class: 'sum-note' }, NUTRITION_NOTE));
     }
     return h('section', { class: 'sums', id: 'box-summary', 'aria-label': '便當的花費和營養' },
       costCard('便當花費', h('b', { class: 'num', id: 'box-cost' }, result.total === null ? '還不能計算' : money(result.total))),
       nutritionCard(nutrition.complete ? null : h('b', { id: 'box-incomplete' }, '尚未算完'),
         nutrition.complete && h('table', { id: 'box-nutrition' }, h('tbody', {}, nutritionRows(nutrition.values)))),
       aiButton(),
-      h('p', { class: 'sum-note' }, '營養是估算值，不能當成醫療依據。'));
+      h('p', { class: 'sum-note' }, NUTRITION_NOTE));
   }
 
   function drawBox() {
@@ -754,6 +866,7 @@
     const blocked = new Map((result.error?.dishes ?? []).map((one) => [one.index, one.code]));
     if (selected !== null && !draft.dishes[selected]) selected = null;
     const inside = h('div', { class: 'inside', id: 'box' });
+    if (!draft.dishes.length) inside.append(h('span', { class: 'start', 'aria-hidden': 'true' }, '＋入料理'));
     // B11：空格顯示淡淡的「＋」，點一下就能加菜（B8）。
     for (const { x, y } of emptyCells(draft.dishes)) {
       inside.append(h('button', {
@@ -799,7 +912,7 @@
           else newDraft();
           render();
         }, '', { id: 'discard' })] : []),
-        button(dirty || !saved ? '儲存便當' : '已儲存', saveDraft, 'main grow', { id: 'save-bento', disabled: !dirty })),
+        button(dirty || !saved ? '儲存便當' : '已儲存', () => saveDraft(), 'main grow', { id: 'save-bento', disabled: !dirty })),
       );
       if (!dirty || why) unsaved.className = 'visually-hidden';
       else unsaved.className = '';
@@ -814,26 +927,16 @@
     return h('div', { class: 'stack' },
       h('section', { class: 'cloth', 'aria-labelledby': 'box-title' },
         h('h1', { class: 'visually-hidden', id: 'box-title' }, saved ? '便當' : '新便當'),
-        h('div', { class: 'when' },
-          h('label', { class: 'date-pick' }, h('span', { 'aria-hidden': 'true' }, dayLabel(draft.date)), ico('down'),
-            h('input', {
-              type: 'date', id: 'bento-date', 'aria-label': `吃的日期，${dayLabel(draft.date)}`, value: draft.date, onchange: (event) => changeDate(event.target.value),
-            })),
-          h('select', { id: 'bento-meal', 'aria-label': '餐別', value: draft.meal, onchange: change('meal') },
-            C.MEALS.map((meal) => h('option', { value: meal }, meal))),
-          saved && button(ico('plus'), async () => {
-            if (!await canLeaveDraft()) return;
-            newDraft();
-            render();
-          }, 'icon-button', { id: 'new-bento', 'aria-label': '新便當' })),
+        dateNav(),
         h('div', { class: 'bento' }, inside),
         h('p', { class: 'visually-hidden', id: 'box-drag', 'aria-live': 'polite' }),
         chosenBar),
       summary(chosen, result, nutrition),
       field('便當 memo', h('textarea', { id: 'bento-memo', maxlength: 500, value: draft.memo, oninput: change('memo') })),
-      saved && h('div', { class: 'row' },
-        button('複製便當', copyDraft, 'grow', { id: 'copy-bento' }),
-        button('刪除便當', deleteDraft, 'danger grow', { id: 'delete-bento' })),
+      saved && h('div', { class: 'box-actions' },
+        button('複製', () => targetSheet('copy'), '', { id: 'copy-bento' }),
+        button('移到其他日期', () => targetSheet('move'), '', { id: 'move-bento' }),
+        button('刪除', deleteDraft, 'danger', { id: 'delete-bento' })),
       bar);
   }
 
@@ -1477,12 +1580,13 @@
       }),
       h('div', { class: 'calendar' }, cells),
       h('h2', {}, dayLabel(view.day), view.day === today() && h('span', { class: 'today-tag' }, '今天')),
-      chosen.length ? chosen.map((bento) => dayBento(bento, costs)) : empty('這一天還沒有便當。'),
-      button([ico('plus'), h('span', {}, '新增這一天的便當')], async () => {
-        if (!await canLeaveDraft()) return;
-        newDraft(view.day);
-        show('box');
-      }),
+      chosen.length ? chosen.map((bento) => dayBento(bento, costs)) : [
+        empty('這天沒有便當'),
+        button('前往', async () => {
+          await goTo(view.day, draft.meal);
+          show('box');
+        }, 'main', { id: 'go-day' }),
+      ],
     ];
   }
 

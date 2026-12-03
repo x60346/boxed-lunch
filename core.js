@@ -740,6 +740,13 @@
 
     saveBento(state, op, { takeId }) {
       const { draft } = op;
+      // 移到或複製到已經有便當的日子時，先拿掉那個便當（材料退回庫存），在同一次儲存裡完成（試用回饋第三輪 2）。
+      if (op.replace != null) {
+        const target = findFresh(state.bentos, op.replace, '要覆蓋的便當');
+        if (target.id === draft.id) fail('不能覆蓋自己。');
+        if (target.date !== draft.date || target.meal !== draft.meal) fail('要覆蓋的便當不在這一天、這一餐。');
+        state.bentos = state.bentos.filter((one) => one !== target);
+      }
       const old = draft.id == null ? null : findFresh(state.bentos, draft, '這個便當');
       const date = checkDate(draft.date, '日期');
       if (!MEALS.includes(draft.meal)) fail('請選擇餐別。');
