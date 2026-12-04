@@ -2314,7 +2314,9 @@
     $('notices').replaceChildren();
     $('view').replaceChildren(h('div', { class: 'stack', id: 'problem' },
       h('h1', {}, '無法讀取資料'),
-      h('p', { class: 'error' }, `原因：${error?.message || '瀏覽器無法打開資料庫'}`),
+      h('p', { class: 'error' }, error?.name === 'QuotaExceededError'
+        ? '原因：手機空間不足。請清出一些空間，再按「重新讀取」。'
+        : `原因：${error?.message || '瀏覽器無法打開資料庫'}`),
       h('p', {}, '原本的資料沒有被清除或修改。請先不要清除 Chrome 的資料，也不要解除安裝。'),
       button('重新讀取', () => window.location.reload(), 'main'),
       isData && button('下載原始資料', () => download(JSON.stringify(error.raw), `boxed-lunch-raw-${fileTime()}.json`)),
@@ -2464,8 +2466,23 @@
   window.addEventListener('beforeunload', (event) => {
     if (isDirty() || document.querySelector('dialog[open]')) event.preventDefault();
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') reload();
+  // 打開 app 時顯示今天的便當。
+  let shownDay = null;
+  function openToday() {
+    shownDay = today();
+    const todays = state.bentos.filter((bento) => bento.date === shownDay).sort(byDate);
+    if (todays.length) setDraft(todays[0]);
+    else newDraft();
+  }
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    await reload();
+    // 過了午夜才回到 app 時，手機常常不會重新打開 app。
+    // 便當沒有改到一半，就像剛打開一樣換到今天；改到一半就保留內容，只更新「今天」的標示。
+    if (!state || shownDay === null || shownDay === today()) return;
+    if (!isDirty() && !sheetOpen() && !busy) openToday();
+    else shownDay = today();
+    if (!sheetOpen()) render();
   });
   Store.onChange(reload);
 
@@ -2476,9 +2493,7 @@
       drawProblem(error);
       return;
     }
-    const todays = state.bentos.filter((bento) => bento.date === today()).sort(byDate);
-    if (todays.length) setDraft(todays[0]);
-    else newDraft();
+    openToday();
     render();
     try {
       if (await navigator.storage.persisted()) storage = 'kept';
