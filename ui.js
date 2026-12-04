@@ -175,7 +175,9 @@
     }
     const error = h('p', { class: 'error', role: 'alert' });
     const dialog = h('dialog', { class: small ? 'small' : '', 'aria-label': title });
+    const heading = h('h2', {}, title);
     const sheet = {
+      title: heading,
       body,
       footer,
       fail: (problem) => { error.textContent = problem ? explain(problem) : ''; },
@@ -194,7 +196,7 @@
       then?.();
     };
     dialog.append(h('header', {}, back && button(ico('left'), () => leave(back), 'plain icon-button', { 'aria-label': '返回', id: 'sheet-back' }),
-      h('h2', {}, title), button('✕', () => leave(), 'plain icon-button', { 'aria-label': '關閉' })), body, footer);
+      heading, button('✕', () => leave(), 'plain icon-button', { 'aria-label': '關閉' })), body, footer);
     dialog.addEventListener('cancel', (event) => {
       if (event.target !== dialog) return;
       event.preventDefault();
@@ -1831,10 +1833,22 @@
       };
       const total = sumOf(batches.filter((batch) => free.get(batch.id) > 0), 'qty');
       const worth = batches.reduce((all, batch) => all + costs.batchLeft.get(batch.id), 0n);
+      // 名稱旁邊的筆：點了標題變成輸入欄。單位不是 g 的材料，順便可以改每 1 單位幾克。
+      const nameInput = textInput({ id: 'material-name', maxlength: 20, value: form.name, oninput: set('name'), 'aria-label': '材料名稱' });
+      const grams = material.unit !== 'g' && field(`每 1${material.unit} 幾克`, numberInput({ id: 'material-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }));
+      if (grams) grams.hidden = true;
+      sheet.title.append(button(ico('edit'), () => {
+        sheet.title.replaceChildren(nameInput);
+        if (grams) grams.hidden = false;
+        nameInput.focus();
+      }, 'plain icon-button', { id: 'material-rename', 'aria-label': '修改名稱' }));
       sheet.body.append(
         h('div', { class: 'stock-head' },
-          h('p', { class: 'stock-left' }, h('small', {}, '剩'), h('b', { class: 'num', id: 'material-left' }, amount(material, stockLeft(state, material.id)))),
-          h('p', { class: 'soft' }, h('span', { class: 'num' }, `共 ${amount(material, total)}`), '・', h('span', { class: 'num', id: 'material-value' }, `價值 ${money(worth)}`))),
+          h('p', { class: 'stock-left' }, h('small', {}, '剩'),
+            h('span', { class: 'amount num', id: 'material-left' }, C.formatTenths(stockLeft(state, material.id)), h('small', {}, material.unit))),
+          h('p', { class: 'soft' }, h('span', { class: 'num' }, `共 ${amount(material, total)}`), '・', h('span', { class: 'num', id: 'material-value' }, `價值 ${money(worth)}`),
+            material.gramsPerUnit != null && ['・', h('span', { class: 'num' }, `每${material.unit} ${C.formatTenths(material.gramsPerUnit)}g`)])),
+        grams,
         h('div', { class: 'buttons even' },
           button('調整數量', next(() => adjustSheet({ material, back })), '', { id: 'material-adjust' }),
           button('再買一批', next(() => purchaseSheet({ materialId: material.id, back })), '', { id: 'material-buy' })),
@@ -1844,12 +1858,7 @@
           },
           h('span', { class: 'info' }, h('b', {}, batch.kind === 'gain' ? `${batch.date} 盤點增加` : `${batch.date} 購買`),
             h('span', { class: 'soft' }, `剩 ${amount(material, free.get(batch.id))}，價值 ${money(costs.batchLeft.get(batch.id))}`)),
-          h('span', { class: 'num' }, `${amount(material, batch.qty)}・${batch.price} 元`))) : empty('還沒有購買紀錄。')),
-        h('section', { class: 'stack tight' }, h('h3', {}, '材料資料'),
-          field('名稱', textInput({ id: 'material-name', maxlength: 20, value: form.name, oninput: set('name') })),
-          // 已經有紀錄的材料不能改單位，只顯示文字。
-          h('p', { id: 'material-unit' }, '單位：', h('b', {}, material.unit)),
-          material.unit !== 'g' && field(`每 1${material.unit} 幾克`, numberInput({ id: 'material-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }))),
+          h('span', { class: 'num' }, `${amount(material, batch.qty)}・${batch.price} 元`), ico('right'))) : empty('還沒有購買紀錄。')),
         !batches.length && button('刪除材料', async () => {
           if (await ask('刪除這個材料？', `要刪除「${material.name}」。`, [['yes', '確定刪除', 'danger'], ['', '不刪除', 'main']]) === 'yes') {
             await commit('deleteMaterial', { id: material.id, rev: material.rev }, { sheet, from, done: '材料已刪除。' });
@@ -2178,7 +2187,7 @@
         days.length ? days.map((day) => [h('h3', { class: 'day-head' }, dayLabel(day.date)), day.list.map((one) => h('button', { type: 'button', class: 'entry plain-entry', onclick: one.open },
           one.bento && thumb(one.bento, true),
           h('b', {}, one.name), one.note && h('span', {}, one.note), one.tag && h('span', { class: 'tag' }, one.tag),
-          h('span', { class: 'num' }, one.cost)))]) : empty('這段期間沒有紀錄。'),
+          h('span', { class: 'num' }, one.cost), ico('right')))]) : empty('這段期間沒有紀錄。'),
       ),
       isActual && !month && h('section', { class: 'ledger where-card' }, wherePart(total)));
   }
