@@ -25,7 +25,23 @@
   // 營養的計算方式：一般的菜是手動或 AI；做好的菜是使用整批營養或手動。
   const MODES = { items: ['ai', 'manual'], cooked: ['batch', 'manual'], cook: ['ai', 'manual'] };
   const ICONS = ['rice', 'noodle', 'greens', 'mushroom', 'meat', 'chicken', 'fish', 'shrimp', 'egg', 'tofu',
-    'fruit', 'carrot', 'tomato', 'pumpkin', 'beans', 'seaweed'];
+    'fruit', 'carrot', 'tomato', 'pumpkin', 'beans', 'seaweed', 'fried', 'processed', 'other'];
+  // 材料的圖案（示意圖 K）。舊材料沒有選過，畫面上依名稱猜一張（materialIcon）。
+  const MAT_ICONS = ['greens', 'roots', 'fruitveg', 'mushroom', 'meat', 'seafood', 'processed', 'egg', 'tofu', 'rice', 'fruit', 'other'];
+  // 由上往下找，先符合的算數：所以「地瓜葉」在「地瓜」前面、「玉米」在「米」前面、「魚丸」在「魚」前面。
+  const MAT_WORDS = [
+    ['greens', ['地瓜葉', '番薯葉']], ['fruitveg', ['玉米筍']], ['roots', ['牛蒡', '玉米']], ['fruit', ['西瓜', '哈密瓜', '木瓜', '香瓜']],
+    ['egg', ['蛋']], ['tofu', ['豆腐', '豆干', '豆皮', '毛豆', '豆漿', '黃豆']],
+    ['processed', ['香腸', '熱狗', '火腿', '培根', '丸', '甜不辣', '蟹肉棒', '餃', '雞塊']],
+    ['seafood', ['魚', '蝦', '鮭', '鯖', '鮪', '花枝', '魷', '蛤', '蚵', '蟹', '干貝', '透抽', '小卷']],
+    ['meat', ['肉', '雞', '豬', '牛', '羊', '鴨', '排骨']], ['mushroom', ['菇', '蕈', '木耳']],
+    ['rice', ['米', '麵', '飯', '冬粉', '粉絲', '吐司', '麵包', '燕麥']],
+    ['roots', ['蘿蔔', '地瓜', '番薯', '馬鈴薯', '芋', '南瓜', '洋蔥', '蓮藕', '山藥', '薑', '蒜']],
+    ['fruitveg', ['番茄', '茄', '椒', '瓜', '四季豆', '秋葵', '豌豆']],
+    ['greens', ['菜', '葉', '萵苣', '蔥', '芹', '筍', '豆芽']],
+    ['fruit', ['蕉', '蘋果', '橘', '柳', '莓', '葡萄', '芭樂', '奇異果', '酪梨', '檸檬', '梨', '桃', '芒果', '鳳梨', '果']],
+  ];
+  const materialIcon = (material) => material.icon ?? MAT_WORDS.find(([, words]) => words.some((word) => material.name.includes(word)))?.[0] ?? 'other';
   const NUTRIENTS = [
     { key: 'kcal', label: '熱量', unit: '大卡' },
     { key: 'protein', label: '蛋白質', unit: 'g' },
@@ -628,7 +644,9 @@
   function readMaterial(value) {
     const unit = cleanText(value.unit, '單位', 4, true);
     const gramsPerUnit = unit === 'g' || value.gramsPerUnit == null ? null : needTenths(value.gramsPerUnit, '每單位的克數');
-    return { name: cleanText(value.name, '材料名稱', 20, true), unit, gramsPerUnit };
+    const icon = value.icon ?? null;
+    if (icon !== null && !MAT_ICONS.includes(icon)) fail('請選擇材料的圖案。');
+    return { name: cleanText(value.name, '材料名稱', 20, true), unit, gramsPerUnit, icon };
   }
 
   const readSeasonings = (list) => (list ?? [])
@@ -1020,6 +1038,7 @@
         need(isText(m.unit, 4) && m.unit, '單位不正確');
         need(m.gramsPerUnit === null || (m.unit !== 'g' && isTenths(m.gramsPerUnit)), '每單位的克數不正確');
         need(Number.isInteger(m.ediblePct) && m.ediblePct >= 1 && m.ediblePct <= 100, '可以吃的比例不正確');
+        need(m.icon == null || MAT_ICONS.includes(m.icon), '材料的圖案不正確');
         names.add(m.name);
         materials.set(m.id, m);
       }
@@ -1212,7 +1231,7 @@
   }
 
   return {
-    APP, SCHEMA, YUAN, COLS, ROWS, MEALS, ICONS, NUTRIENTS, OUT_TYPES, RuleError,
+    APP, SCHEMA, YUAN, COLS, ROWS, MEALS, ICONS, MAT_ICONS, materialIcon, NUTRIENTS, OUT_TYPES, RuleError,
     parseTenths, parsePrice, formatTenths, formatMoney, isDate,
     isSize, canPlace, findSpot, addSpot, dropDish, stretchDish, emptyState, apply, checkState, migrate,
     freeByBatch, freeByCook, stockOf, batchUses, cookUses, byPurchase,

@@ -1619,7 +1619,7 @@
   // 登記購買。也可以用來補登，存好後會把材料編號交給 onsaved。
   function purchaseSheet({ materialId = null, date = today(), onsaved, back } = {}) {
     const from = state;
-    const form = { stocked: 'yes', materialId: materialId ?? '', name: '', unit: 'g', grams: '', qty: '', price: '', date };
+    const form = { stocked: 'yes', materialId: materialId ?? '', name: '', icon: '', unit: 'g', grams: '', qty: '', price: '', date };
     const start = JSON.stringify(form);
     openSheet('登記購買', (sheet) => {
       const set = (key, after) => (event) => {
@@ -1627,13 +1627,17 @@
         after?.();
       };
       const parts = h('div', { class: 'stack' });
+      // 名稱改了只重畫圖案，不重畫整個表單，正在輸入的欄位才不會失去焦點。
+      const pictureBox = h('div');
+      const drawPicture = () => pictureBox.replaceChildren(materialChoices(form, form.name));
       const draw = () => {
         const chosen = materialOf(Number(form.materialId));
         const unit = chosen ? chosen.unit : form.unit.trim();
         parts.replaceChildren(...[
           form.stocked === 'yes' && field('材料', h('select', { id: 'buy-material', value: form.materialId, onchange: set('materialId', draw) },
             h('option', { value: '' }, '＋ 新的材料'), state.materials.map((one) => h('option', { value: one.id }, one.name)))),
-          !(form.stocked === 'yes' && chosen) && field('名稱', textInput({ id: 'buy-name', maxlength: 20, placeholder: form.stocked === 'yes' ? '例如：高麗菜' : '例如：醬油', value: form.name, oninput: set('name') })),
+          !(form.stocked === 'yes' && chosen) && field('名稱', textInput({ id: 'buy-name', maxlength: 20, placeholder: form.stocked === 'yes' ? '例如：高麗菜' : '例如：醬油', value: form.name, oninput: set('name'), onchange: drawPicture })),
+          form.stocked === 'yes' && !chosen && (drawPicture(), group('圖案', pictureBox)),
           form.stocked === 'yes' && !chosen && h('div', { class: 'two' },
             field('單位（g、ml、顆…）', textInput({ id: 'buy-unit', maxlength: 4, value: form.unit, oninput: set('unit'), onchange: draw })),
             unit !== 'g' && field(`每 1${unit} 幾克`, numberInput({ id: 'buy-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }))),
@@ -1674,6 +1678,7 @@
   const readMaterialForm = (form) => ({
     name: form.name,
     unit: form.unit.trim(),
+    icon: form.icon || null,
     gramsPerUnit: form.unit.trim() !== 'g' && form.grams.trim() ? C.parseTenths(form.grams, '每單位的克數') : null,
   });
 
@@ -1803,7 +1808,7 @@
     const { costs } = summaryOf(state);
     const free = freeBatches(state);
     const batches = state.batches.filter((batch) => batch.materialId === material.id).sort(C.byPurchase);
-    const form = { name: material.name, grams: tenthsText(material.gramsPerUnit) };
+    const form = { name: material.name, icon: material.icon ?? '', grams: tenthsText(material.gramsPerUnit) };
     const start = JSON.stringify(form);
     const from = state;
     openSheet(material.name, (sheet) => {
@@ -1820,7 +1825,7 @@
       const save = button('儲存修改', async () => {
         try {
           await commit('editMaterial', {
-            id: material.id, rev: material.rev, name: form.name, unit: material.unit,
+            id: material.id, rev: material.rev, name: form.name, unit: material.unit, icon: form.icon || null,
             gramsPerUnit: material.unit !== 'g' && form.grams.trim() ? C.parseTenths(form.grams, '每單位的克數') : null,
           }, { sheet, from, done: '材料已修改。' });
         } catch (error) {
@@ -1837,8 +1842,12 @@
       const nameInput = textInput({ id: 'material-name', maxlength: 20, value: form.name, oninput: set('name'), 'aria-label': '材料名稱' });
       const grams = material.unit !== 'g' && field(`每 1${material.unit} 幾克`, numberInput({ id: 'material-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }));
       if (grams) grams.hidden = true;
+      const picture = group('圖案', materialChoices(form, material.name));
+      picture.hidden = true;
+      picture.addEventListener('click', () => { save.hidden = JSON.stringify(form) === start; });
       sheet.title.append(button(ico('edit'), () => {
         sheet.title.replaceChildren(nameInput);
+        picture.hidden = false;
         if (grams) grams.hidden = false;
         nameInput.focus();
       }, 'plain icon-button', { id: 'material-rename', 'aria-label': '修改名稱' }));
@@ -1848,6 +1857,7 @@
             h('span', { class: 'amount num', id: 'material-left' }, C.formatTenths(stockLeft(state, material.id)), h('small', {}, material.unit))),
           h('p', { class: 'soft' }, h('span', { class: 'num' }, `共 ${amount(material, total)}`), '・', h('span', { class: 'num', id: 'material-value' }, `價值 ${money(worth)}`),
             material.gramsPerUnit != null && ['・', h('span', { class: 'num' }, `每${material.unit} ${C.formatTenths(material.gramsPerUnit)}g`)])),
+        picture,
         grams,
         h('div', { class: 'buttons even' },
           button('調整數量', next(() => adjustSheet({ material, back })), '', { id: 'material-adjust' }),
@@ -1974,14 +1984,11 @@
     ].join('、');
   }
 
-  // 材料的容器圖案。材料還沒有自己的圖案，先用同一種保鮮盒，上面寫材料名稱的第一個字（圖案最後再處理）。
-  function materialPack(material) {
-    const pack = h('span', { class: 'pack', 'aria-hidden': 'true' });
-    pack.innerHTML = '<svg viewBox="0 0 64 64" focusable="false"><path d="M9 22h46l-4 32H13z" fill="#e1ecf2" stroke="#527b9a" stroke-width="2" stroke-linejoin="round"/>'
-      + '<path d="M6 16h52v7H6z" fill="#adc5d4" stroke="#527b9a" stroke-width="2" stroke-linejoin="round"/></svg>';
-    pack.append(h('span', { class: 'pack-name' }, [...material.name][0] ?? ''));
-    return pack;
-  }
+  // 材料的圖案：選過的用選的，沒選過的依名稱猜一張。
+  const materialPack = (material) => h('span', { class: 'pack', 'aria-hidden': 'true' }, Icons.material(C.materialIcon(material)));
+  // 選材料圖案。還沒選的時候，先標出依名稱猜的那一張。
+  const materialChoices = (form, name) => choices('圖案', Icons.materialKeys.map((key) => [key, Icons.materialLabel(key)]),
+    form.icon || C.materialIcon({ name, icon: null }), (key) => { form.icon = key; }, { kind: 'icons', draw: Icons.material, hideLabel: true });
 
   // 其他用途的三種類型：顏色、圖示和文字（U9）。
   const OUT_LOOK = {
@@ -2051,7 +2058,7 @@
             h('span', {}, material.name), h('span', { class: 'num' }, amount(material, 0))))),
         ];
       },
-      // 做好的菜：固定用條列，一格是一份（U8）。
+      // 做好的菜：和材料共用冰箱／條列的切換；一格是一份（U8）。
       cooks: () => {
         const list = [...state.cooks].sort(newest);
         const live = list.filter((cook) => freeCook.get(cook.id) > 0);
@@ -2064,8 +2071,15 @@
               cook.portions <= MAX_PORTION_DOTS * 10 && h('span', { class: 'portions', 'aria-hidden': 'true' }, Array.from({ length: Math.ceil(cook.portions / 10) }, (_, i) => h('i', { style: { '--p': `${Math.max(0, Math.min(1, left - i)) * 100}%` } }))),
               h('span', { class: 'line soft' }, h('span', {}, `${dayLabel(cook.date).replace(/（.）$/, '')}煮`), h('span', { class: 'num' }, `剩餘價值 ${money(costs.cookLeft.get(cook.id))}`))));
         };
+        const jar = (cook) => h('button', { type: 'button', class: 'jar cook', 'data-name': cook.name, onclick: () => cookSheet(cook) },
+          h('span', { class: 'pack', 'aria-hidden': 'true' }, Icons.keeper(cook.icon)),
+          h('span', { class: 'label' }, h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}／${C.formatTenths(cook.portions)}份`),
+            cook.portions <= MAX_PORTION_DOTS * 10 && h('span', { class: 'portions', 'aria-hidden': 'true' }, Array.from({ length: Math.ceil(cook.portions / 10) }, (_, i) => h('i', { style: { '--p': `${Math.max(0, Math.min(1, freeCook.get(cook.id) / 10 - i)) * 100}%` } })))));
+        const shown = stockLook() === 'fridge'
+          ? h('div', { class: 'fridge' }, Array.from({ length: Math.ceil(live.length / 2) }, (_, row) => h('div', { class: 'shelf' }, live.slice(row * 2, row * 2 + 2).map(jar))))
+          : h('div', { class: 'sheet-list' }, live.map(card));
         return [
-          live.length ? h('div', { class: 'sheet-list' }, live.map(card)) : empty('還沒有做好的菜。'),
+          live.length ? shown : empty('還沒有做好的菜。'),
           usedUp(list.filter((cook) => freeCook.get(cook.id) === 0).map((cook) => h('button', {
             type: 'button', class: 'plain cook gone', 'data-name': cook.name, onclick: () => cookSheet(cook),
           }, h('span', {}, cook.name), h('span', { class: 'num' }, `${dayLabel(cook.date).replace(/（.）$/, '')}煮`)))),
@@ -2100,7 +2114,7 @@
     return h('div', { class: 'stack' },
       h('div', { class: 'page-top' },
         h('h1', {}, '庫存'),
-        view.stock === 'materials' && look('庫存的顯示方式', [['fridge', '冰箱', 'fridge'], ['rows', '條列', 'list']], stockLook(), (key) => {
+        view.stock !== 'outs' && look('庫存的顯示方式', [['fridge', '冰箱', 'fridge'], ['rows', '條列', 'list']], stockLook(), (key) => {
           pref('stock-look', key);
           render();
         }),

@@ -126,10 +126,10 @@ textarea { min-height: 68px; resize: vertical; }
 .choices.even button[aria-pressed="true"] { background: var(--kon); }
 .choices.methods { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 圖案只顯示圖，名稱留給螢幕閱讀器 */
-.choices.icons { grid-template-columns: repeat(auto-fit, minmax(max(50px, 3.3em), 1fr)); gap: 3px; }
+.choices.icons { grid-template-columns: repeat(auto-fill, minmax(max(60px, 3.8em), 1fr)); gap: 3px; }
 .choices.icons button { display: grid; place-items: center; min-height: 52px; padding: 3px 0; border-bottom: 3px solid transparent; border-radius: var(--r-input); background: none; }
 .choices.icons button[aria-pressed="true"] { border-color: var(--kon); background: var(--mizu); }
-.choices.icons svg { width: 40px; height: 40px; }
+.choices.icons svg { width: 56px; height: 38px; }
 .choices.icons span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* ---------- 共用元件：頁籤和顯示方式 ---------- */
@@ -262,7 +262,7 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
   --b: 1.5px; --line: var(--mid);
 }
 .dish::before { content: ''; position: absolute; z-index: -1; inset: var(--gap); border: var(--b) solid var(--line); border-radius: 6px; background: var(--paper); }
-.dish > svg { flex: 0 1 62px; min-height: 0; width: 62px; max-width: 90%; pointer-events: none; }
+.dish > svg { flex: 0 1 70px; min-height: 0; width: 84px; max-width: 90%; pointer-events: none; }
 .dish.big > svg { flex-basis: 96px; width: 96px; }
 .dish.wide-low { flex-direction: row; gap: 6px; padding-right: calc(var(--gap) + 26px); }
 .dish.wide-low > svg { flex: 0 0 30px; width: 30px; height: 30px; }
@@ -393,17 +393,18 @@ button.ai-start { width: 100%; background: var(--paper); color: var(--kon); box-
 /* ---------- 庫存：冰箱（每層兩格，標籤從層板垂下來）或條列 ---------- */
 .fridge { padding: var(--sp2) 0 var(--sp3); border: 2px solid var(--pale); border-radius: var(--r-sheet) var(--r-sheet) var(--r-control) var(--r-control); background: var(--paper); }
 .shelf { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.shelf::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 76px; height: 8px; background: var(--pale); }
+.shelf::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; top: 86px; height: 8px; background: var(--pale); }
 .jar { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 0 7px var(--sp1); border-radius: 0; background: none; font-weight: 500; }
-.jar .pack { width: 100%; height: 76px; place-items: end center; }
-.jar .pack svg { width: 72px; height: 72px; }
+.jar .pack { width: 100%; height: 86px; place-items: end center; }
+.jar .pack svg { width: 120px; height: 84px; }
 .jar .label { display: grid; width: 100%; max-width: 9.5em; margin-top: var(--sp2); padding: var(--sp1) var(--sp2) var(--sp2); border-radius: 0 0 var(--r-control) var(--r-control); background: var(--mizu); line-height: 1.35; text-align: left; }
 .jar .label b { font-size: var(--l); overflow-wrap: anywhere; }
-.jar .pack-name { bottom: 14px; }
 .pack { position: relative; display: grid; place-items: center; }
-.pack-name { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; font: 700 var(--l)/1 var(--serif); color: var(--kon); }
-.row-item { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--sp3); align-items: center; width: 100%; min-height: 64px; padding: var(--sp2) var(--page); border-radius: 0; background: none; text-align: left; font-weight: 500; }
-.row-item .pack svg { width: 52px; height: 52px; }
+/* 手繪圖案：外框描第二次時淡一點；小圖的筆觸也淡一點，才不會糊成一團 */
+.again { stroke-width: .8; stroke-opacity: .5; }
+.sheet-list .hatch, .choices .hatch { opacity: .6; }
+.row-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--sp3); align-items: center; width: 100%; min-height: 64px; padding: var(--sp2) var(--page); border-radius: 0; background: none; text-align: left; font-weight: 500; }
+.row-item .pack svg { width: 64px; height: 45px; }
 .info { display: grid; gap: var(--sp1); min-width: 0; }
 .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp3); line-height: 1.35; }
 .line b { min-width: 0; font-size: var(--l); overflow-wrap: anywhere; }
@@ -416,6 +417,8 @@ button.ai-start { width: 100%; background: var(--paper); color: var(--kon); box-
 /* 做好的菜：一格是一份 */
 .portions { display: flex; flex-wrap: wrap; gap: var(--sp1); }
 .portions i { width: 48px; height: 12px; outline: 1px solid var(--mid); outline-offset: -1px; background: linear-gradient(90deg, var(--mid) var(--p), var(--paper) var(--p)); }
+.jar .portions { flex-wrap: nowrap; gap: 3px; margin-top: var(--sp1); }
+.jar .portions i { flex: 1; width: auto; }
 .used-up { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--sp3); padding: var(--sp3) 0; }
 .used-up .gone { display: flex; gap: var(--sp3); min-height: 36px; font-weight: 500; text-decoration: none; }
 .pick-list { display: grid; gap: var(--sp1); }
