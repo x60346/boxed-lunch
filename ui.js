@@ -638,7 +638,7 @@
       'data-index': index,
       'aria-pressed': String(isSelected),
       'aria-label': `${problem ? `${problem}，不能儲存。` : ''}${dish.name}，${dish.w}×${dish.h}，營養${statusText}。${isSelected ? '再點一次可以編輯。' : '點一下選取。'}`,
-      style: place(dish),
+      style: { ...place(dish), '--fill': Icons.color(dish.icon) }, 'data-tex': Icons.texture(dish.icon),
       onclick: (event) => {
         if (tile.dataset.dragged === 'yes') {
           tile.dataset.dragged = '';
@@ -1844,15 +1844,25 @@
       if (grams) grams.hidden = true;
       const picture = group('圖案', materialChoices(form, material.name));
       picture.hidden = true;
-      picture.addEventListener('click', () => { save.hidden = JSON.stringify(form) === start; });
+      // 右上角的圖本身就是按鈕：點了打開圖案選擇（業主 12-08：選過的圖要能再改）。
+      const shown = () => Icons.material(form.icon || C.materialIcon(material));
+      const pictureButton = h('button', {
+        type: 'button', class: 'picture-button', id: 'material-picture', 'aria-label': '換圖案', 'aria-expanded': 'false',
+        onclick: () => { picture.hidden = !picture.hidden; pictureButton.setAttribute('aria-expanded', String(!picture.hidden)); },
+      }, shown(), ico('edit'));
+      picture.addEventListener('click', () => {
+        save.hidden = JSON.stringify(form) === start;
+        pictureButton.firstChild.replaceWith(shown());
+      });
       sheet.title.append(button(ico('edit'), () => {
         sheet.title.replaceChildren(nameInput);
         picture.hidden = false;
+        pictureButton.setAttribute('aria-expanded', 'true');
         if (grams) grams.hidden = false;
         nameInput.focus();
       }, 'plain icon-button', { id: 'material-rename', 'aria-label': '修改名稱' }));
       sheet.body.append(
-        h('div', { class: 'stock-head' },
+        h('div', { class: 'stock-head' }, pictureButton,
           h('p', { class: 'stock-left' }, h('small', {}, '剩'),
             h('span', { class: 'amount num', id: 'material-left' }, C.formatTenths(stockLeft(state, material.id)), h('small', {}, material.unit))),
           h('p', { class: 'soft' }, h('span', { class: 'num' }, `共 ${amount(material, total)}`), '・', h('span', { class: 'num', id: 'material-value' }, `價值 ${money(worth)}`),

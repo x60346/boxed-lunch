@@ -25,16 +25,18 @@
   // 營養的計算方式：一般的菜是手動或 AI；做好的菜是使用整批營養或手動。
   const MODES = { items: ['ai', 'manual'], cooked: ['batch', 'manual'], cook: ['ai', 'manual'] };
   const ICONS = ['rice', 'noodle', 'greens', 'mushroom', 'meat', 'chicken', 'fish', 'shrimp', 'egg', 'tofu',
-    'fruit', 'carrot', 'tomato', 'pumpkin', 'beans', 'seaweed', 'fried', 'processed', 'other'];
+    'fruit', 'carrot', 'tomato', 'pumpkin', 'beans', 'seaweed', 'fried', 'processed', 'other', 'sprouts', 'gourd', 'babycorn', 'broccoli', 'hotpot', 'nuts', 'dairy', 'dessert', 'oats'];
   // 材料的圖案（示意圖 K）。舊材料沒有選過，畫面上依名稱猜一張（materialIcon）。
-  const MAT_ICONS = ['greens', 'roots', 'fruitveg', 'mushroom', 'meat', 'seafood', 'processed', 'egg', 'tofu', 'rice', 'fruit', 'other'];
+  const MAT_ICONS = ['greens', 'roots', 'fruitveg', 'mushroom', 'meat', 'poultry', 'seafood', 'processed', 'egg', 'tofu', 'beans', 'nuts', 'dairy', 'rice', 'fruit', 'other'];
   // 由上往下找，先符合的算數：所以「地瓜葉」在「地瓜」前面、「玉米」在「米」前面、「魚丸」在「魚」前面。
   const MAT_WORDS = [
     ['greens', ['地瓜葉', '番薯葉']], ['fruitveg', ['玉米筍']], ['roots', ['牛蒡', '玉米']], ['fruit', ['西瓜', '哈密瓜', '木瓜', '香瓜']],
-    ['egg', ['蛋']], ['tofu', ['豆腐', '豆干', '豆皮', '毛豆', '豆漿', '黃豆']],
+    ['nuts', ['堅果', '核桃', '杏仁', '腰果', '花生', '開心果', '夏威夷豆', '南瓜子', '葵花子', '松子']],
+    ['dairy', ['奶', '乳', '優格', '起司', '起士']], ['egg', ['蛋']], ['tofu', ['豆腐', '豆干', '豆皮', '豆漿']],
+    ['beans', ['毛豆', '黃豆', '黑豆', '紅豆', '綠豆', '鷹嘴豆', '花豆', '腰豆', '扁豆']],
     ['processed', ['香腸', '熱狗', '火腿', '培根', '丸', '甜不辣', '蟹肉棒', '餃', '雞塊']],
     ['seafood', ['魚', '蝦', '鮭', '鯖', '鮪', '花枝', '魷', '蛤', '蚵', '蟹', '干貝', '透抽', '小卷']],
-    ['meat', ['肉', '雞', '豬', '牛', '羊', '鴨', '排骨']], ['mushroom', ['菇', '蕈', '木耳']],
+    ['poultry', ['雞', '鴨', '鵝']], ['meat', ['肉', '豬', '牛', '羊', '排骨']], ['mushroom', ['菇', '蕈', '木耳']],
     ['rice', ['米', '麵', '飯', '冬粉', '粉絲', '吐司', '麵包', '燕麥']],
     ['roots', ['蘿蔔', '地瓜', '番薯', '馬鈴薯', '芋', '南瓜', '洋蔥', '蓮藕', '山藥', '薑', '蒜']],
     ['fruitveg', ['番茄', '茄', '椒', '瓜', '四季豆', '秋葵', '豌豆']],

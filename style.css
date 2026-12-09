@@ -261,7 +261,14 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   --b: 1.5px; --line: var(--mid);
 }
-.dish::before { content: ''; position: absolute; z-index: -1; inset: var(--gap); border: var(--b) solid var(--line); border-radius: 6px; background: var(--paper); }
+/* 底色是菜色的顏色調淡一半，再疊一層淡淡的花紋（--tex，依菜色的 data-tex）；縮圖用原本的顏色、不加花紋 */
+.dish::before { content: ''; position: absolute; z-index: -1; inset: var(--gap); border: var(--b) solid var(--line); border-radius: 6px;
+  background-color: color-mix(in srgb, var(--fill, var(--paper)) 55%, var(--paper)); background-image: var(--tex, none); }
+.dish[data-tex="grain"] { --tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='22'%3E%3Cpath d='M3 4l3 1.5M15 3l3-1M10 11l3 1M21 12l2 2M4 17l3-1M16 19l3 .5' fill='none' stroke='%235a4628' stroke-opacity='.14' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.dish[data-tex="fiber"] { --tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M0 8q3-3 6 0t6 0 6 0 6 0M0 20q3-3 6 0t6 0 6 0 6 0' fill='none' stroke='%237a3a2a' stroke-opacity='.12' stroke-width='1.4'/%3E%3C/svg%3E"); }
+.dish[data-tex="leaf"] { --tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='26'%3E%3Cpath d='M4 10q4-6 9-5-2 6-9 5zM16 22q4-6 9-5-2 6-9 5z' fill='%234f7a3a' fill-opacity='.11'/%3E%3C/svg%3E"); }
+.dish[data-tex="scale"] { --tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='20'%3E%3Cpath d='M0 10a6 6 0 0 1 12 0M12 10a6 6 0 0 1 12 0M-6 20a6 6 0 0 1 12 0M6 20a6 6 0 0 1 12 0M18 20a6 6 0 0 1 12 0' fill='none' stroke='%233f5a6e' stroke-opacity='.12' stroke-width='1.2'/%3E%3C/svg%3E"); }
+.dish[data-tex="dot"] { --tex: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cg fill='%236a5a3a' fill-opacity='.13'%3E%3Ccircle cx='5' cy='5' r='1.4'/%3E%3Ccircle cx='15' cy='14' r='1.4'/%3E%3C/g%3E%3C/svg%3E"); }
 .dish > svg { flex: 0 1 70px; min-height: 0; width: 84px; max-width: 90%; pointer-events: none; }
 .dish.big > svg { flex-basis: 96px; width: 96px; }
 .dish.wide-low { flex-direction: row; gap: 6px; padding-right: calc(var(--gap) + 26px); }
@@ -424,7 +431,12 @@ button.ai-start { width: 100%; background: var(--paper); color: var(--kon); box-
 .pick-list { display: grid; gap: var(--sp1); }
 .pick-list button { display: flex; justify-content: space-between; gap: var(--sp3); font-weight: 500; }
 /* 材料的詳細畫面：最上面的剩餘量最大，動作按鈕其次 */
-.stock-head { display: grid; gap: var(--sp1); }
+.stock-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp1) var(--sp2); }
+.stock-head > p { grid-column: 1; }
+/* 材料的圖：點了可以換圖案，右下角的筆表示可以改 */
+.picture-button { position: relative; grid-column: 2; grid-row: 1 / span 2; width: 96px; height: 68px; padding: 2px; border-radius: var(--r-control); background: var(--mizu); }
+.picture-button > svg:first-child { width: 100%; height: 100%; }
+.picture-button .ico { position: absolute; right: -4px; bottom: -4px; width: 24px; height: 24px; padding: 3px; border-radius: 50%; background: var(--kon); color: var(--paper); }
 .stock-left { display: flex; align-items: baseline; gap: var(--sp2); }
 .stock-left small { font-size: var(--l); font-weight: 700; }
 .adjust-left b { font-size: var(--l); }
