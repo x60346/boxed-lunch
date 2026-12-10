@@ -176,6 +176,8 @@
     const error = h('p', { class: 'error', role: 'alert' });
     const dialog = h('dialog', { class: small ? 'small' : '', 'aria-label': title });
     const heading = h('h2', {}, title);
+    let closing = false; // 是 app 自己要關閉，不是瀏覽器強制關閉。
+    let asking = false; // 「放棄修改？」已經打開，不要再疊一個。
     const sheet = {
       title: heading,
       body,
@@ -183,28 +185,44 @@
       fail: (problem) => { error.textContent = problem ? explain(problem) : ''; },
       close: () => {
         if (!dialog.isConnected) return;
+        closing = true;
         dialog.close();
         dialog.remove();
         onclose?.();
         if (stale) queueMicrotask(() => { if (stale) refresh(); });
       },
+      // 有修改時先問，確定放棄才關閉，再做 then。
+      leave: async (then) => {
+        if (busy || asking) return;
+        asking = true;
+        try {
+          if (isChanged() && await ask('放棄修改？', '剛才修改的內容還沒有保留。', [['leave', '放棄修改', 'danger'], ['stay', '回去編輯', 'main']]) !== 'leave') return;
+        } finally {
+          asking = false;
+        }
+        sheet.close();
+        then?.();
+      },
     };
-    const leave = async (then) => {
-      if (busy) return;
-      if (isChanged() && await ask('放棄修改？', '剛才修改的內容還沒有保留。', [['leave', '放棄修改', 'danger'], ['stay', '繼續編輯', 'main']]) !== 'leave') return;
-      sheet.close();
-      then?.();
-    };
+    const leave = sheet.leave;
     dialog.append(h('header', {}, back && button(ico('left'), () => leave(back), 'plain icon-button', { 'aria-label': '返回', id: 'sheet-back' }),
       heading, button('✕', () => leave(), 'plain icon-button', { 'aria-label': '關閉' })), body, footer);
     dialog.addEventListener('cancel', (event) => {
       if (event.target !== dialog) return;
+      // 連按返回鍵時，瀏覽器不讓網頁擋住關閉；交給下面的 close 處理。
+      if (!event.cancelable) return;
       event.preventDefault();
       leave();
     });
-    // 瀏覽器有時會強制關閉，這時也要清理乾淨。
+    // 瀏覽器強制關閉時：有修改就重新打開再問，沒有修改就清理乾淨。
     dialog.addEventListener('close', (event) => {
-      if (event.target === dialog && dialog.isConnected) sheet.close();
+      if (event.target !== dialog || !dialog.isConnected) return;
+      if (!closing && !dialog.dataset.forced && isChanged()) {
+        dialog.showModal();
+        leave();
+        return;
+      }
+      sheet.close();
     });
     build(sheet);
     footer.prepend(error);
@@ -243,7 +261,10 @@
     const replaced = state !== null && next.epoch !== state.epoch;
     state = next;
     if (!replaced || !sheetOpen()) return;
-    document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
+    document.querySelectorAll('dialog[open]').forEach((dialog) => {
+      dialog.dataset.forced = '1'; // 舊資料的修改已經不能用，直接關閉，不再問。
+      dialog.close();
+    });
     toast('資料剛剛還原或清除過，所以關閉了編輯畫面。請重新選擇。');
   }
 
@@ -319,7 +340,8 @@
     draft = { ...copy(bento), epoch: state.epoch };
     draftBase = JSON.stringify(draft);
   }
-  const newDraft = (date = today()) => setDraft({ date, meal: defaultMeal(), memo: '', dishes: [] });
+  // 那一天、那一餐已經有便當，就打開它；不能另外再做一個同一餐的便當。
+  const newDraft = (date = today(), meal = defaultMeal()) => setDraft(bentoAt(date, meal) ?? { date, meal, memo: '', dishes: [] });
   // 複製出來的便當還沒存過，所以就算沒再修改，也算尚未儲存。
   const isDirty = () => draft !== null && JSON.stringify(draft) !== draftBase;
 
@@ -913,7 +935,7 @@
           if (!await canLeaveDraft()) return;
           const original = state.bentos.find((one) => one.id === draft.id);
           if (original) setDraft(original);
-          else newDraft();
+          else newDraft(draft.date, draft.meal);
           render();
         }, '', { id: 'discard' })] : []),
         // 還沒存過、也沒有修改的空白便當，不用顯示儲存按鈕。
@@ -1649,10 +1671,10 @@
       };
       draw();
       sheet.body.append(
-        !onsaved && materialId == null && choices('要放進庫存嗎？', [['yes', '放進庫存'], ['no', '不放進庫存（調味料、耗材）']], form.stocked, (key) => {
+        !onsaved && materialId == null && group('要放進庫存嗎？', choices('要放進庫存嗎？', [['yes', '放進庫存'], ['no', '不放進庫存']], form.stocked, (key) => {
           form.stocked = key;
           draw();
-        }),
+        }, { kind: 'even', hideLabel: true })),
         parts,
         h('p', { class: 'soft' }, '別人送的，價格可以填 0。'),
       );
@@ -1817,11 +1839,11 @@
         const latest = materialOf(material.id);
         if (latest) materialSheet(latest);
       };
-      const next = (action) => () => {
-        sheet.close();
+      // 換圖或改名還沒儲存時，先問要不要放棄。
+      const next = (action) => () => sheet.leave(() => {
         if (materialOf(material.id)) action();
         else toast('這個材料已經不在了。');
-      };
+      });
       const save = button('儲存修改', async () => {
         try {
           await commit('editMaterial', {
@@ -1839,13 +1861,18 @@
       const total = sumOf(batches.filter((batch) => free.get(batch.id) > 0), 'qty');
       const worth = batches.reduce((all, batch) => all + costs.batchLeft.get(batch.id), 0n);
       // 名稱旁邊的筆：點了標題變成輸入欄。單位不是 g 的材料，順便可以改每 1 單位幾克。
-      const nameInput = textInput({ id: 'material-name', maxlength: 20, value: form.name, oninput: set('name'), 'aria-label': '材料名稱' });
+      // 沒有自己選過圖案時，改名後照新名稱重新猜圖，畫面和儲存結果一致。
+      const nameInput = textInput({ id: 'material-name', maxlength: 20, value: form.name, oninput: set('name'), onchange: () => { if (!form.icon) redrawPicture(); }, 'aria-label': '材料名稱' });
       const grams = material.unit !== 'g' && field(`每 1${material.unit} 幾克`, numberInput({ id: 'material-grams', placeholder: '可以不填', value: form.grams, oninput: set('grams') }));
       if (grams) grams.hidden = true;
       const picture = group('圖案', materialChoices(form, material.name));
       picture.hidden = true;
       // 右上角的圖本身就是按鈕：點了打開圖案選擇（業主 12-08：選過的圖要能再改）。
-      const shown = () => Icons.material(form.icon || C.materialIcon(material));
+      const shown = () => Icons.material(form.icon || C.materialIcon({ name: form.name, icon: null }));
+      const redrawPicture = () => {
+        picture.querySelector('.group-body').replaceChildren(materialChoices(form, form.name));
+        pictureButton.firstChild.replaceWith(shown());
+      };
       const pictureButton = h('button', {
         type: 'button', class: 'picture-button', id: 'material-picture', 'aria-label': '換圖案', 'aria-expanded': 'false',
         onclick: () => { picture.hidden = !picture.hidden; pictureButton.setAttribute('aria-expanded', String(!picture.hidden)); },
@@ -1884,7 +1911,7 @@
             await commit('deleteMaterial', { id: material.id, rev: material.rev }, { sheet, from, done: '材料已刪除。' });
           }
         }, 'danger', { id: 'material-delete' }));
-      sheet.footer.append(h('div', { class: 'buttons' }, save, button('關閉', () => sheet.close())));
+      sheet.footer.append(h('div', { class: 'buttons' }, save));
     }, { isChanged: () => JSON.stringify(form) !== start });
   }
 
@@ -1940,7 +1967,7 @@
           h('p', {}, `剩 ${C.formatTenths(freeCooks(state).get(cook.id))} 份，價值 ${money(costs.cookLeft.get(cook.id))}`),
           button('調整數量', async () => {
             if ((snapshot() !== before || nutrition.isChanged()) && await ask('放棄修改？', '要先離開這個畫面，剛才的修改不會保留。',
-              [['leave', '放棄修改', 'danger'], ['', '繼續編輯', 'main']]) !== 'leave') return;
+              [['leave', '放棄修改', 'danger'], ['', '回去編輯', 'main']]) !== 'leave') return;
             sheet.close();
             adjustSheet({ cook, back: () => { const latest = state.cooks.find((one) => one.id === cook.id); if (latest) cookSheet(latest); } });
           }, '', { id: 'cook-out' }));
@@ -2026,7 +2053,6 @@
         cooks.length > 0 && group('做好的菜', h('div', { class: 'pick-list' }, cooks.map((cook) => button(
           [h('b', {}, cook.name), h('span', { class: 'num' }, `${C.formatTenths(freeCook.get(cook.id))}份`)],
           pick(() => adjustSheet({ cook })), 'soft-button', { 'data-pick': cook.name })))));
-      sheet.footer.append(h('div', { class: 'buttons' }, button('關閉', () => sheet.close())));
     }, { small: true });
   }
 
@@ -2280,7 +2306,7 @@
     const wasBroken = state === null;
     if (await write(async () => {
       state = await action();
-      newDraft(); // 舊的便當已經不適用，要先換掉才能重畫畫面。
+      openToday(); // 舊的便當已經不適用，換成今天的便當，才能重畫畫面。
       return state;
     }, { done })) {
       if (wasBroken) tab = 'settings';

@@ -126,7 +126,7 @@ textarea { min-height: 68px; resize: vertical; }
 .choices.even button[aria-pressed="true"] { background: var(--kon); }
 .choices.methods { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 圖案只顯示圖，名稱留給螢幕閱讀器 */
-.choices.icons { grid-template-columns: repeat(auto-fill, minmax(max(60px, 3.8em), 1fr)); gap: 3px; }
+.choices.icons { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; } /* 一律 4 欄：菜色 24 張、材料 16 張都剛好排滿 */
 .choices.icons button { display: grid; place-items: center; min-height: 52px; padding: 3px 0; border-bottom: 3px solid transparent; border-radius: var(--r-input); background: none; }
 .choices.icons button[aria-pressed="true"] { border-color: var(--kon); background: var(--mizu); }
 .choices.icons svg { width: 56px; height: 38px; }
@@ -196,9 +196,10 @@ dialog .buttons button:not(.main):not(.danger):not(.plain) { background: var(--m
 dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align-items: stretch; } /* 三個選項時上下排 */
 /* 編輯畫面的排版：標題在左邊，內容在右邊 */
 .side { gap: var(--sp1); }
-.side > label.field, .group { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); gap: 0 var(--sp2); align-items: start; padding: var(--sp2) 0; }
+.side > label.field, .side .group { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); gap: 0 var(--sp2); align-items: start; padding: var(--sp2) 0; }
 .side > label.field { align-items: center; font-weight: 700; }
-.group > h3 { padding: var(--sp3) 0; line-height: var(--lh); }
+.group > h3 { padding: var(--sp1) 0; line-height: var(--lh); } /* 不在 .side 裡時，標題在上面，和 label.field 一樣 */
+.side .group > h3 { padding: var(--sp3) 0; }
 .group-body { display: grid; gap: var(--sp2); min-width: 0; }
 .group-body > .soft-button { width: 100%; }
 .group-body > .plain { justify-self: start; min-height: 32px; padding: 0; font-size: var(--s); }

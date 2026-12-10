@@ -859,6 +859,8 @@
         const code = blocked.some((one) => one.code === 'DATE') ? 'DATE' : 'SHORT';
         fail(lines.join('\n'), code, { shortages, dishes: blocked });
       }
+      // 一天一餐只能有一個便當（2026-12-10 業主決定，改 B1）；畫面上已經擋住，這裡是最後一道。
+      if (state.bentos.some((one) => one !== old && one.date === date && one.meal === draft.meal)) fail(`${date} ${draft.meal}已經有便當了。`);
       if (old) state.bentos[state.bentos.indexOf(old)] = next;
       else state.bentos.push(next);
     },
