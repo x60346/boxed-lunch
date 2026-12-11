@@ -318,6 +318,12 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
 .dish-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp2); padding: var(--sp3) 0 0; color: var(--paper); }
 .dish-bar button { padding: 0 var(--sp3); background: var(--paper); color: var(--kon); }
 .dish-bar button.danger { box-shadow: none; color: var(--bad); }
+/* 便當照片：在便當盒下方。沒有照片時是相機按鈕，有照片時是小圖，點了放大（U15） */
+.cloth .photo-add, .photo-thumb { display: flex; align-items: center; justify-content: center; margin-top: var(--sp3); }
+.cloth .photo-add { padding: 0 var(--sp3); background: none; color: var(--paper); box-shadow: inset 0 0 0 1.5px var(--mid); }
+.photo-thumb { width: 72px; height: 72px; padding: 0; overflow: hidden; background: var(--mid); color: var(--paper); box-shadow: inset 0 0 0 1.5px var(--paper); }
+.photo-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-control); }
+.photo-full { display: block; width: 100%; max-height: 65vh; object-fit: contain; border-radius: var(--r-control); background: var(--pale); }
 /* 花費和營養：兩塊白底，高度和文字位置相同 */
 .sums { display: grid; gap: var(--sp2); padding: var(--sp3) 0; }
 .sum-card { padding: 0 var(--sp4); border-radius: var(--r-surface); background: var(--paper); }

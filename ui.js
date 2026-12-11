@@ -55,6 +55,7 @@
     alert: '<path d="M12 4l9 16H3zM12 10v4.5M12 17v.5"/>',
     share: '<path d="M12 15V3.5M7.5 8L12 3.5 16.5 8M5 12.5v7h14v-7"/>',
     copy: '<path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4"/>',
+    camera: '<path d="M3.5 8h4l1.5-2.5h6L16.5 8h4v11h-17zM12 10.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7"/>',
   };
   function ico(name) {
     const span = document.createElement('span');
@@ -341,7 +342,7 @@
     draftBase = JSON.stringify(draft);
   }
   // 那一天、那一餐已經有便當，就打開它；不能另外再做一個同一餐的便當。
-  const newDraft = (date = today(), meal = defaultMeal()) => setDraft(bentoAt(date, meal) ?? { date, meal, memo: '', dishes: [] });
+  const newDraft = (date = today(), meal = defaultMeal()) => setDraft(bentoAt(date, meal) ?? { date, meal, memo: '', photo: null, dishes: [] });
   // 複製出來的便當還沒存過，所以就算沒再修改，也算尚未儲存。
   const isDirty = () => draft !== null && JSON.stringify(draft) !== draftBase;
 
@@ -406,7 +407,9 @@
     delete saving.replace;
     const ids = new Set(state.bentos.map((one) => one.id));
     return write(async () => {
-      const next = await Store.commit({ type: 'saveBento', epoch: saving.epoch, draft: saving, ...(replace ? { replace } : {}) }, time());
+      const photo = saving.photo && photoCache.get(saving.photo.id);
+      const next = await Store.commit({ type: 'saveBento', epoch: saving.epoch, draft: saving, ...(replace ? { replace } : {}) }, time(),
+        photo ? { [saving.photo.id]: photo } : {});
       const saved = isNew ? next.bentos.filter((one) => !ids.has(one.id)).at(-1) : next.bentos.find((one) => one.id === saving.id);
       draft = { ...copy(saved), epoch: next.epoch };
       draftBase = JSON.stringify(draft);
@@ -737,7 +740,7 @@
       } else if (answer !== 'leave') return false;
     }
     const saved = bentoAt(date, meal);
-    setDraft(saved ?? { date, meal, memo: '', dishes: [] });
+    setDraft(saved ?? { date, meal, memo: '', photo: null, dishes: [] });
     render();
     return true;
   }
@@ -825,6 +828,7 @@
         const next = copy(source);
         delete next.id;
         delete next.rev;
+        next.photo = null; // 複製的是另一餐，不複製照片（B16）。
         for (const dish of next.dishes) {
           delete dish.id;
           for (const item of dish.items) delete item.id;
@@ -860,6 +864,96 @@
       sheet.footer.append(h('div', { class: 'buttons' }, go));
       update();
     });
+  }
+
+  // ---------- 便當照片（B14～B17、U15） ----------
+
+  const photoCache = new Map(); // 照片代號 → 照片文字。還沒儲存的新照片也在這裡。
+  const photoMissing = new Set(); // 讀過但找不到的照片，不再一直重讀。
+  const PHOTO_EDGE = 1600;
+
+  // 縮小並重新存成 JPEG：照片變小，拍攝地點等資料也不會留下（B17）。
+  async function shrinkPhoto(file) {
+    let image;
+    try {
+      image = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+      throw new C.RuleError('這個檔案打不開，請選一張照片。');
+    }
+    const scale = Math.min(1, PHOTO_EDGE / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const paint = canvas.getContext('2d');
+    paint.fillStyle = '#fff'; // 透明的圖片存成 JPEG 時是白底。
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.close?.();
+    let text = canvas.toDataURL('image/jpeg', 0.82);
+    if (text.length > 700 * 1024) text = canvas.toDataURL('image/jpeg', 0.68);
+    if (!C.isPhotoData(text)) throw new C.RuleError('這張照片無法使用，請換一張。');
+    return text;
+  }
+
+  function pickPhoto() {
+    $('photo-file')?.remove();
+    const input = h('input', {
+      type: 'file', accept: 'image/*', id: 'photo-file', style: { display: 'none' }, onchange: async () => {
+        const file = input.files?.[0];
+        input.remove();
+        if (!file || !draft) return;
+        try {
+          const text = await shrinkPhoto(file);
+          const id = `p${crypto.randomUUID()}`;
+          photoCache.set(id, text);
+          draft.photo = { id, size: text.length };
+          render();
+        } catch (error) {
+          toast(error instanceof C.RuleError ? error.message : '照片沒有放進來，請再試一次。');
+        }
+      },
+    });
+    document.body.append(input);
+    input.click();
+  }
+
+  // 照片文字；還沒讀進來時先傳回 null，讀到後再重畫。
+  function photoSrc(id) {
+    if (photoCache.has(id)) return photoCache.get(id);
+    if (photoMissing.has(id)) return null;
+    Store.readPhotos([id]).then((found) => {
+      if (found[id]) photoCache.set(id, found[id]);
+      else photoMissing.add(id);
+      if (draft?.photo?.id === id && !sheetOpen()) render();
+    }, () => photoMissing.add(id));
+    return null;
+  }
+
+  function viewPhoto() {
+    const src = photoSrc(draft.photo.id);
+    openSheet('便當照片', (sheet) => {
+      sheet.body.append(src ? h('img', { class: 'photo-full', id: 'photo-full', src, alt: '便當照片' })
+        : h('p', { class: 'soft' }, '讀不到這張照片。可以換一張或刪除。'));
+      sheet.footer.append(h('div', { class: 'buttons' },
+        button([ico('trash'), h('span', {}, '刪除')], () => {
+          draft.photo = null;
+          sheet.close();
+          render();
+        }, 'danger', { id: 'photo-delete' }),
+        button([ico('camera'), h('span', {}, '換一張')], () => {
+          sheet.close();
+          pickPhoto();
+        }, 'main grow', { id: 'photo-change' })));
+    });
+  }
+
+  // 便當盒下方：有照片時是小圖，點了放大；沒有時是相機按鈕（U15）。
+  function photoButton() {
+    const { photo } = draft;
+    if (!photo) return button([ico('camera'), h('span', {}, '照片')], pickPhoto, 'photo-add', { id: 'photo-add' });
+    const src = photoSrc(photo.id);
+    return h('button', { type: 'button', class: 'photo-thumb', id: 'photo-thumb', 'aria-label': '便當照片，點一下放大', onclick: viewPhoto },
+      src ? h('img', { src, alt: '' }) : ico('camera'));
   }
 
   const NUTRITION_NOTE = '營養是估算值，不能當成醫療依據。'; // 整個便當和單一道菜都顯示（試用回饋第三輪 1）
@@ -957,7 +1051,8 @@
         dateNav(),
         h('div', { class: 'bento' }, inside),
         h('p', { class: 'visually-hidden', id: 'box-drag', 'aria-live': 'polite' }),
-        chosenBar),
+        chosenBar,
+        photoButton()),
       summary(chosen, result, nutrition),
       field('便當 memo', h('textarea', { id: 'bento-memo', maxlength: 500, value: draft.memo, oninput: change('memo') })),
       saved && h('div', { class: 'box-actions' },
@@ -2258,12 +2353,21 @@
     return `${dateText(now).replaceAll('-', '')}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   };
 
+  // 備份會包含照片，先讓使用者知道大概多大（K11）。
+  function photoTotalText() {
+    const { count, size } = C.photoTotal(state);
+    if (!count) return '照片 0 張。';
+    const mb = size / 1024 / 1024;
+    return `照片 ${count} 張，${mb < 0.1 ? '不到 0.1' : `約 ${mb.toFixed(1)}`} MB，會一起放進備份。`;
+  }
+
   async function exportBackup() {
     if (isDirty()) toast('還沒儲存的便當不會放進備份。');
     await write(async () => {
       const latest = await Store.load();
       const now = Date.now();
-      download(C.makeBackup(latest, now), `boxed-lunch-backup-${fileTime()}.json`);
+      const photos = await Store.readPhotos([...C.photoIds(latest)]);
+      download(C.makeBackup(latest, now, photos), `boxed-lunch-backup-${fileTime()}.json`);
       return Store.markExported({ epoch: latest.epoch, rev: latest.rev, now });
     }, { done: '已開始匯出。請確認檔案下載完成，並存到手機以外的地方。' });
   }
@@ -2280,7 +2384,7 @@
     if (!file) return;
     let backup;
     try {
-      if (file.size > 50 * 1024 * 1024) throw new C.RuleError('檔案太大，不是便當 app 的備份檔。');
+      if (file.size > 400 * 1024 * 1024) throw new C.RuleError('檔案太大，不是便當 app 的備份檔。');
       backup = C.readBackup(await file.text(), today());
     } catch (error) {
       const reason = error instanceof C.RuleError ? error.message : '無法讀取這個檔案。';
@@ -2294,6 +2398,7 @@
       `材料：${counts.materials} 種`,
       `購買紀錄：${counts.purchases} 筆`,
       `做好的菜：${counts.cooks} 批`,
+      `照片：${counts.photos} 張`,
       `實際花費：${money(backup.actual)}`,
       `便當花費：${money(backup.bento)}`,
       '',
@@ -2340,6 +2445,7 @@
         h('h2', {}, '備份'),
         h('p', {}, exportedAt === null ? '還沒有匯出過備份。' : `上次備份：${new Date(exportedAt).toLocaleString('zh-TW')}${
           state.rev === exportedRev ? '，之後沒有變動。' : '，之後有新的變動。'}`),
+        h('p', { id: 'photo-total' }, photoTotalText()),
         h('p', { class: 'soft' }, '備份檔沒有加密，打開就能看到飲食和花費紀錄。請存到手機以外、只有自己能看到的地方。'),
         button('匯出備份', exportBackup, 'main', { id: 'export' }),
         button('還原備份', pickBackup, '', { id: 'restore' })),

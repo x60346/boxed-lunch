@@ -10,7 +10,7 @@
 }(typeof self === 'undefined' ? this : self, () => {
   const APP = 'boxed-lunch';
   // 資料格式的版本。第 2 版把格子大小改成寬和高，並記錄每道菜的營養計算方式。
-  const SCHEMA = 2;
+  const SCHEMA = 3; // 第 3 版：便當可以有一張照片（2026-12-11，B14～B17）
   // 金額用很小的整數計算，1 元是 10 的 18 次方。除不盡時捨去的部分非常小，
   // 四捨五入時再加上 TINY（一兆分之一元），剛好在邊界的總額才不會因此少進位。
   const YUAN = 10n ** 18n;
@@ -68,6 +68,25 @@
   }
   const fail = (message, code, extra) => { throw new RuleError(message, code, extra); };
   const clone = (value) => JSON.parse(JSON.stringify(value));
+
+  // ---------- 照片（B14～B17、K11） ----------
+  // 照片本身另外存（store.js 的 photos），便當只記照片的代號和大小，免得每次儲存都要複製全部照片。
+  // 大小是照片文字（data:image/jpeg;base64,…）的字數，用來顯示「約 X MB」。
+  const PHOTO_MAX = 4 * 1024 * 1024;
+  const isPhotoId = (value) => typeof value === 'string' && /^p[0-9a-z-]{8,40}$/.test(value);
+  const isPhotoData = (value) => typeof value === 'string' && value.length <= PHOTO_MAX
+    && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+  function readPhoto(photo) {
+    if (photo == null) return null;
+    if (typeof photo !== 'object' || !isPhotoId(photo.id) || !Number.isInteger(photo.size) || photo.size < 1 || photo.size > PHOTO_MAX) fail('照片資料不正確。');
+    return { id: photo.id, size: photo.size };
+  }
+  // 便當用到的照片代號。
+  const photoIds = (state) => new Set(state.bentos.flatMap((bento) => (bento.photo ? [bento.photo.id] : [])));
+  function photoTotal(state) {
+    const list = state.bentos.filter((bento) => bento.photo);
+    return { count: list.length, size: list.reduce((sum, bento) => sum + bento.photo.size, 0) };
+  }
   const sum = (list, pick) => list.reduce((total, one) => total + pick(one), 0);
 
   // ---------- 輸入和顯示 ----------
@@ -841,7 +860,7 @@
         dishes.push(dish);
       }
 
-      const next = { id: old ? old.id : takeId(), rev: (old?.rev ?? 0) + 1, date, meal: draft.meal, memo: cleanText(draft.memo, 'memo', 500), dishes };
+      const next = { id: old ? old.id : takeId(), rev: (old?.rev ?? 0) + 1, date, meal: draft.meal, memo: cleanText(draft.memo, 'memo', 500), photo: readPhoto(draft.photo), dishes };
       for (const [cook, qty] of shortCooks) lines.push(`「${cook.name}」不夠，還差 ${formatTenths(qty)} 份。`);
       let shortages = [];
       try {
@@ -1087,8 +1106,20 @@
         need(!modeProblem('cook', cook.nutritionMode, cook.nutrition), '營養的計算方式不正確');
         cooks.set(cook.id, cook);
       }
+      const photos = new Set();
       for (const bento of state.bentos) {
         need(MEALS.includes(bento.meal) && isText(bento.memo, 500), '便當資料不正確');
+        need(Object.hasOwn(bento, 'photo'), '便當資料不完整');
+        try {
+          if (bento.photo !== null) need(JSON.stringify(readPhoto(bento.photo)) === JSON.stringify(bento.photo), '照片資料不正確');
+        } catch (error) {
+          if (error instanceof RuleError) fail('照片資料不正確');
+          throw error;
+        }
+        if (bento.photo) {
+          need(!photos.has(bento.photo.id), '照片重複');
+          photos.add(bento.photo.id);
+        }
         need(Array.isArray(bento.dishes) && bento.dishes.length > 0, '便當沒有菜色');
         const placed = [];
         for (const dish of bento.dishes) {
@@ -1132,12 +1163,11 @@
   function migrate(raw) {
     if (!raw || typeof raw !== 'object' || raw.app !== APP || !Number.isSafeInteger(raw.schema)) fail('無法轉換資料：不是便當紀錄的資料。');
     if (raw.schema > SCHEMA) fail('無法轉換資料：資料的版本比這個 app 新，請更新 app。');
-    let next;
-    if (raw.schema === SCHEMA) next = clone(raw);
-    else if (raw.schema === 1) {
+    if (raw.schema < 1) fail('無法轉換資料：不認得資料的版本。');
+    const next = clone(raw);
+    if (next.schema === 1) {
       try {
-        next = clone(raw);
-        next.schema = SCHEMA;
+        next.schema = 2;
         const modeOf = (record, cooked) => {
           if (cooked) return record.nutrition ? 'manual' : 'batch';
           return record.nutrition?.source === 'manual' ? 'manual' : 'ai';
@@ -1154,7 +1184,13 @@
       } catch (error) {
         fail(`無法轉換資料：${error instanceof RuleError ? error.message : '資料格式不正確'}。`);
       }
-    } else fail('無法轉換資料：不認得資料的版本。');
+    }
+    // 第 2 版到第 3 版：便當都還沒有照片（K12）。
+    if (next.schema === 2) {
+      if (!Array.isArray(next.bentos)) fail('無法轉換資料：資料格式不正確。');
+      for (const bento of next.bentos) if (bento && typeof bento === 'object') bento.photo = null;
+      next.schema = 3;
+    }
     const problem = checkState(next);
     if (problem) fail(`無法轉換資料：${problem}。`);
     return next;
@@ -1162,7 +1198,16 @@
 
   // ---------- 備份 ----------
 
-  const makeBackup = (state, now) => JSON.stringify({ app: APP, type: 'backup', exportedAt: now, data: state });
+  // photos：照片代號對照照片文字。只放便當用到的照片（K11）。
+  function makeBackup(state, now, photos = {}) {
+    const ids = photoIds(state);
+    const kept = {};
+    for (const id of ids) {
+      if (!isPhotoData(photos[id])) fail('有照片讀不到，無法匯出備份。');
+      kept[id] = photos[id];
+    }
+    return JSON.stringify({ app: APP, type: 'backup', exportedAt: now, data: state, photos: kept });
+  }
 
   function dayAfter(date) {
     const [y, m, d] = date.split('-').map(Number);
@@ -1190,6 +1235,16 @@
       fail(`備份檔有問題，無法還原：${error.message.replace(/^無法轉換資料：/, '')}`);
     }
     file.data = data;
+    // 舊版的備份沒有照片（K12）；有照片的便當，備份裡一定要有那張照片。
+    const photos = {};
+    const given = file.photos ?? {};
+    if (!given || typeof given !== 'object' || Array.isArray(given)) fail('備份檔有問題，無法還原：照片資料不正確。');
+    for (const bento of data.bentos) {
+      if (!bento.photo) continue;
+      const one = given[bento.photo.id];
+      if (!isPhotoData(one) || one.length !== bento.photo.size) fail('備份檔有問題，無法還原：照片不完整。');
+      photos[bento.photo.id] = one;
+    }
     const { materials, batches, expenses, cooks, bentos, outs } = file.data;
     const counts = [file.data.rev, file.data.nextId, ...[materials, batches, expenses, cooks, bentos, outs].flat().map((one) => one.rev)];
     if (counts.some((one) => one > MAX_COUNT)) fail('備份檔有問題，無法還原：編號或修改次數太大。');
@@ -1199,12 +1254,14 @@
     const total = summarize(file.data);
     return {
       state: file.data,
+      photos,
       exportedAt: file.exportedAt,
       counts: {
         bentos: file.data.bentos.length,
         materials: file.data.materials.length,
         purchases: file.data.batches.length + file.data.expenses.length,
         cooks: file.data.cooks.length,
+        photos: Object.keys(photos).length,
       },
       actual: total.actual,
       bento: total.bento,
@@ -1241,5 +1298,6 @@
     freeByBatch, freeByCook, stockOf, batchUses, cookUses, byPurchase,
     computeCosts, summarize, nutritionBasis, ownNutrition, dishNutrition, bentoNutrition, aiRequest, readAiResult, energyGap,
     makeBackup, readBackup, restored, markExported, needsBackup,
+    isPhotoId, isPhotoData, photoIds, photoTotal,
   };
 }));
