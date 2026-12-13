@@ -237,7 +237,8 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
 .week-strip .dn { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; font: 700 var(--l)/1 var(--sans); }
 .week-strip button.has .dn::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--paper); } /* 數字永遠在圓的正中間；小點在圓的下面，中間留空隙，不會貼在圓上 */
 .week-strip button[aria-current="date"] .dn { background: var(--honey); color: var(--kon); }
-.meal-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-bottom: var(--sp2); padding: 2px; border-radius: var(--r-control); background: rgb(251 253 253 / 12%); }
+.meal-row { display: flex; gap: var(--sp2); margin-bottom: var(--sp2); }
+.meal-tabs { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: var(--r-control); background: rgb(251 253 253 / 12%); }
 .meal-tabs button { min-height: 36px; padding: 0; border-radius: 6px; background: none; color: var(--paper); font-weight: 500; }
 .meal-tabs button.has::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 3px; border-radius: 50%; background: currentColor; vertical-align: 3px; }
 .meal-tabs button[aria-pressed="true"] { background: var(--honey); color: var(--kon); font-weight: 700; }
@@ -319,9 +320,9 @@ dialog.small .buttons:has(> button:nth-child(3)) { flex-direction: column; align
 .dish-bar button { padding: 0 var(--sp3); background: var(--paper); color: var(--kon); }
 .dish-bar button.danger { box-shadow: none; color: var(--bad); }
 /* 便當照片：在便當盒下方。沒有照片時是相機按鈕，有照片時是小圖，點了放大（U15） */
-.cloth .photo-add, .photo-thumb { display: flex; align-items: center; justify-content: center; margin-top: var(--sp3); }
-.cloth .photo-add { padding: 0 var(--sp3); background: none; color: var(--paper); box-shadow: inset 0 0 0 1.5px var(--mid); }
-.photo-thumb { width: 72px; height: 72px; padding: 0; overflow: hidden; background: var(--mid); color: var(--paper); box-shadow: inset 0 0 0 1.5px var(--paper); }
+.cloth .photo-add, .photo-thumb { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; min-height: 0; padding: 0; color: var(--paper); }
+.cloth .photo-add { background: none; box-shadow: inset 0 0 0 1.5px var(--mid); }
+.photo-thumb { overflow: hidden; background: var(--mid); box-shadow: inset 0 0 0 1.5px var(--paper); }
 .photo-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--r-control); }
 .photo-full { display: block; width: 100%; max-height: 65vh; object-fit: contain; border-radius: var(--r-control); background: var(--pale); }
 /* 花費和營養：兩塊白底，高度和文字位置相同 */

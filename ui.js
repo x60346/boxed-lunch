@@ -761,10 +761,13 @@
           'aria-label': `${dayLabel(date)}${date === today() ? '，今天' : ''}${hasBento(date) ? '，有便當' : ''}`, onclick: () => goTo(date, draft.meal),
         }, h('span', { class: 'wd', 'aria-hidden': 'true' }, WEEKDAYS[i]), h('span', { class: 'dn', 'aria-hidden': 'true' }, String(Number(date.slice(8)))));
       })),
-      h('div', { class: 'meal-tabs', role: 'group', 'aria-label': '餐別' }, C.MEALS.map((meal) => h('button', {
-        type: 'button', 'data-meal': meal, class: bentoAt(draft.date, meal) ? 'has' : '', 'aria-pressed': String(meal === draft.meal),
-        'aria-label': `${meal}${bentoAt(draft.date, meal) ? '，有便當' : ''}`, onclick: () => goTo(draft.date, meal),
-      }, meal))),
+      // 照片只有一張，放在餐別旁邊，不另外佔一排。
+      h('div', { class: 'meal-row' },
+        h('div', { class: 'meal-tabs', role: 'group', 'aria-label': '餐別' }, C.MEALS.map((meal) => h('button', {
+          type: 'button', 'data-meal': meal, class: bentoAt(draft.date, meal) ? 'has' : '', 'aria-pressed': String(meal === draft.meal),
+          'aria-label': `${meal}${bentoAt(draft.date, meal) ? '，有便當' : ''}`, onclick: () => goTo(draft.date, meal),
+        }, meal))),
+        photoButton()),
     ];
   }
 
@@ -947,10 +950,10 @@
     });
   }
 
-  // 便當盒下方：有照片時是小圖，點了放大；沒有時是相機按鈕（U15）。
+  // 餐別右邊的小方塊：有照片時是小圖，點了放大；沒有時是相機圖案（U15）。
   function photoButton() {
     const { photo } = draft;
-    if (!photo) return button([ico('camera'), h('span', {}, '照片')], pickPhoto, 'photo-add', { id: 'photo-add' });
+    if (!photo) return button(ico('camera'), pickPhoto, 'photo-add', { id: 'photo-add', 'aria-label': '加照片' });
     const src = photoSrc(photo.id);
     return h('button', { type: 'button', class: 'photo-thumb', id: 'photo-thumb', 'aria-label': '便當照片，點一下放大', onclick: viewPhoto },
       src ? h('img', { src, alt: '' }) : ico('camera'));
@@ -1051,8 +1054,7 @@
         dateNav(),
         h('div', { class: 'bento' }, inside),
         h('p', { class: 'visually-hidden', id: 'box-drag', 'aria-live': 'polite' }),
-        chosenBar,
-        photoButton()),
+        chosenBar),
       summary(chosen, result, nutrition),
       field('便當 memo', h('textarea', { id: 'bento-memo', maxlength: 500, value: draft.memo, oninput: change('memo') })),
       saved && h('div', { class: 'box-actions' },
